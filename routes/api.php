@@ -39,3 +39,32 @@ Route::middleware('auth:sanctum')->group(function () {
 
         });
 });
+/*
+|--------------------------------------------------------------------------
+| KLUBY I ZAWODNICY
+|--------------------------------------------------------------------------
+*/
+
+Route::middleware('auth:sanctum')->group(function () {
+
+    // Kluby - odczyt dla zalogowanych
+    Route::get('/clubs', [\App\Http\Controllers\Api\ClubController::class, 'index']);
+    Route::get('/clubs/{club}', [\App\Http\Controllers\Api\ClubController::class, 'show']);
+
+    // Kluby - zarządzanie tylko przez administratora
+    Route::middleware(EnsureUserHasRole::class . ':admin')->group(function () {
+        Route::post('/clubs', [\App\Http\Controllers\Api\ClubController::class, 'store']);
+        Route::put('/clubs/{club}', [\App\Http\Controllers\Api\ClubController::class, 'update']);
+        Route::patch('/clubs/{club}/active', [\App\Http\Controllers\Api\ClubController::class, 'setActive']);
+    });
+
+    // Zawodnicy - administrator i operator
+    Route::middleware(EnsureUserHasRole::class . ':admin,operator')->group(function () {
+        Route::get('/athletes', [\App\Http\Controllers\Api\AthleteController::class, 'index']);
+        Route::post('/athletes', [\App\Http\Controllers\Api\AthleteController::class, 'store']);
+        Route::get('/athletes/{athlete}', [\App\Http\Controllers\Api\AthleteController::class, 'show']);
+        Route::put('/athletes/{athlete}', [\App\Http\Controllers\Api\AthleteController::class, 'update']);
+        Route::patch('/athletes/{athlete}/active', [\App\Http\Controllers\Api\AthleteController::class, 'setActive']);
+    });
+
+});
