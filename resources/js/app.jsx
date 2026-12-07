@@ -25,11 +25,13 @@ import {
     Save,
     X,
     RefreshCw,
+    Wallet,
 } from "lucide-react";
 import { createRoot } from "react-dom/client";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import DataModule from "@/modules";
+import ClubFeesModule from "@/club-fees";
 
 const navigation = [
     {
@@ -58,6 +60,7 @@ const navigation = [
         items: [
             { label: "Sędziowie", icon: UserRound },
             { label: "Ustawienia", icon: Settings },
+{ label: "Opłaty klubowe", icon: Wallet, adminOnly: true },
         ],
     },
 ];
@@ -80,7 +83,7 @@ function Sidebar({ user, page, setPage, onLogout }) {
                     <div key={group.title}>
                         <p className="mb-3 px-3 text-[10px] font-bold tracking-[0.16em] text-slate-400">{group.title}</p>
                         <div className="space-y-1">
-                            {group.items.map(item => {
+                            {group.items.filter(item => !item.adminOnly || user?.role === "admin").map(item => {
                                 const Icon = item.icon;
                                 const selected = page === item.label;
                                 return (
@@ -877,6 +880,10 @@ function Dashboard({ user, onLogout, page, onNavigate, token }) {
             user={user}
             onBack={() => onNavigate("Pulpit")}
         />
+    </main>
+) : page === "Opłaty klubowe" ? (
+    <main className="mx-auto max-w-[1600px] p-8">
+        <ClubFeesModule token={token} user={user} />
     </main>
 ) : (
     <main className="mx-auto max-w-[1600px] p-8">

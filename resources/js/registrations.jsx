@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
     Search, RefreshCw, UserPlus, CreditCard, X, AlertCircle,
-    CheckCircle2, RotateCcw, Users, ClipboardList
+    CheckCircle2, RotateCcw, ClipboardList, Wallet, ChevronDown,
+    ChevronUp, History, Banknote, CheckSquare, Square
 } from "lucide-react";
 
 export default function RegistrationModule({ token, user }) {
@@ -9,6 +10,8 @@ export default function RegistrationModule({ token, user }) {
     const [eventId, setEventId] = useState("");
     const [eventDetails, setEventDetails] = useState(null);
     const [registrations, setRegistrations] = useState([]);
+    const [financialSummary, setFinancialSummary] = useState(null);
+
     const [athleteQuery, setAthleteQuery] = useState("");
     const [athletes, setAthletes] = useState([]);
     const [athlete, setAthlete] = useState(null);
@@ -17,7 +20,11 @@ export default function RegistrationModule({ token, user }) {
     const [freeRefereeStartsRemaining, setFreeRefereeStartsRemaining] = useState(0);
     const [paymentMethod, setPaymentMethod] = useState("cash");
     const [description, setDescription] = useState("");
+
     const [search, setSearch] = useState("");
+    const [selectedStarts, setSelectedStarts] = useState({});
+    const [expandedHistory, setExpandedHistory] = useState({});
+
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
@@ -46,6 +53,23 @@ export default function RegistrationModule({ token, user }) {
         return data;
     }, [token]);
 
+    const money = cents =>
+        `${(Number(cents || 0) / 100).toFixed(2).replace(".", ",")} zł`;
+
+    const dateTime = value => {
+        if (!value) return "—";
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return value;
+        return date.toLocaleString("pl-PL");
+    };
+
+    const paymentMethodName = method => ({
+        cash: "Gotówka",
+        card: "Karta",
+        bank_transfer: "Przelew",
+        other: "Inna",
+    }[method] || method || "—");
+
     const loadEvents = useCallback(async () => {
         try {
             const data = await api("/api/events?active=true&per_page=100");
@@ -67,6 +91,8 @@ export default function RegistrationModule({ token, user }) {
     const loadRegistrations = useCallback(async () => {
         if (!eventId) {
             setRegistrations([]);
+            setEventDetails(null);
+            setFinancialSummary(null);
             return;
         }
 
@@ -79,7 +105,21 @@ export default function RegistrationModule({ token, user }) {
 
             setEventDetails(details);
             setRegistrations(list.data || []);
-            setFreeRefereeStartsRemaining(Number(list.free_referee_starts_remaining ?? 0));
+            setFreeRefereeStartsRemaining(
+                Number(list.free_referee_starts_remaining ?? 0)
+            );
+
+            try {
+                const finance = await api(
+                    `/api/events/${eventId}/financial-summary`
+                );
+                setFinancialSummary(finance);
+            } catch (financeError) {
+                setFinancialSummary(null);
+                console.error("Nie udało się pobrać podsumowania finansowego:", financeError);
+            }
+
+            setSelectedStarts({});
         } catch (err) {
             setError(err.message);
         } finally {
@@ -172,7 +212,7 @@ export default function RegistrationModule({ token, user }) {
         setMessage("");
 
         try {
-            await api(`/api/events/${eventId}/registrations`, {
+            const result = await api(`/api/events/${eventId}/registrations`, {
                 method: "POST",
                 body: JSON.stringify({
                     athlete_id: athlete.id,
@@ -183,9 +223,16 @@ export default function RegistrationModule({ token, user }) {
                 }),
             });
 
+            const serverRegistration = result.data || result.registration || {};
+            const actualPaid = Number(
+                serverRegistration.paid_cents ??
+                result.paid_cents ??
+                total
+            );
+
             setMessage(
                 `Zarejestrowano ${athlete.first_name} ${athlete.last_name}. ` +
-                `Płatność: ${(total / 100).toFixed(2).replace(".", ",")} zł.`
+                `Przyjęta płatność: ${money(actualPaid)}.`
             );
 
             setAthlete(null);
@@ -203,13 +250,20 @@ export default function RegistrationModule({ token, user }) {
         }
     }
 
+    function getStartRefund(start) {
+        return Math.max(
+            0,
+            Number(start.paid_cents || 0) -
+            Number(start.refunded_cents || 0)
+        );
+    }
+
     async function withdrawStart(registration, start) {
-        const refund = Number(start.paid_cents || 0) -
-            Number(start.refunded_cents || 0);
+        const refund = getStartRefund(start);
 
         const confirmation = window.confirm(
             `Wycofać start: ${start.competition_name}?\n` +
-            `Automatyczny zwrot: ${(refund / 100).toFixed(2)} zł.`
+            `Automatyczny zwrot: ${money(refund)}.`
         );
 
         if (!confirmation) return;
@@ -223,11 +277,98 @@ export default function RegistrationModule({ token, user }) {
                 { method: "POST", body: JSON.stringify({}) }
             );
 
-            setMessage(result.message);
+            setMessage(result.message || "Start został wycofany.");
             await loadRegistrations();
         } catch (err) {
             setError(err.message);
         }
+    }
+
+    function toggleStartSelection(registrationId, startId) {
+        setSelectedStarts(current => {
+            const currentIds = current[registrationId] || [];
+            const exists = currentIds.includes(startId);
+
+            return {
+                ...current,
+                [registrationId]: exists
+                    ? currentIds.filter(id => id !== startId)
+                    : [...currentIds, startId],
+            };
+        });
+    }
+
+    function selectAllStarts(registration) {
+        const activeIds = (registration.starts || [])
+            .filter(start => start.status === "active")
+            .map(start => start.id);
+
+        setSelectedStarts(current => ({
+            ...current,
+            [registration.id]: activeIds,
+        }));
+    }
+
+    function clearStartSelection(registrationId) {
+        setSelectedStarts(current => ({
+            ...current,
+            [registrationId]: [],
+        }));
+    }
+
+    async function withdrawSelectedStarts(registration) {
+        const ids = selectedStarts[registration.id] || [];
+        const starts = (registration.starts || []).filter(
+            start => ids.includes(start.id) && start.status === "active"
+        );
+
+        if (!starts.length) {
+            setError("Zaznacz przynajmniej jeden aktywny start.");
+            return;
+        }
+
+        const estimatedRefund = starts.reduce(
+            (sum, start) => sum + getStartRefund(start),
+            0
+        );
+
+        const confirmation = window.confirm(
+            `Wycofać ${starts.length} zaznaczonych startów zawodnika ` +
+            `${registration.first_name} ${registration.last_name}?\n\n` +
+            `Przewidywany zwrot: ${money(estimatedRefund)}.\n` +
+            `Każdy start zostanie rozliczony osobno.`
+        );
+
+        if (!confirmation) return;
+
+        setError("");
+        setMessage("");
+
+        try {
+            const result = await api(
+                `/api/events/${eventId}/registrations/${registration.id}/withdraw-starts`,
+                {
+                    method: "POST",
+                    body: JSON.stringify({ start_ids: starts.map(start => start.id) }),
+                }
+            );
+
+            setMessage(
+                `${result.message || "Wycofano zaznaczone starty."} ` +
+                `Zwrot: ${money(result.refund_cents)}.`
+            );
+
+            await loadRegistrations();
+        } catch (err) {
+            setError(err.message);
+        }
+    }
+
+    function toggleHistory(registrationId) {
+        setExpandedHistory(current => ({
+            ...current,
+            [registrationId]: !current[registrationId],
+        }));
     }
 
     const visibleRegistrations = registrations.filter(item => {
@@ -239,16 +380,19 @@ export default function RegistrationModule({ token, user }) {
         item => item.active_starts_count > 0
     ).length;
 
-    const totalPaid = registrations.reduce(
-        (sum, item) => sum + Number(item.paid_cents || 0), 0
+    const totalPaid = Number(
+        financialSummary?.payments_total_cents ??
+        registrations.reduce((sum, item) => sum + Number(item.paid_cents || 0), 0)
     );
 
-    const totalRefunded = registrations.reduce(
-        (sum, item) => sum + Number(item.refunded_cents || 0), 0
+    const totalRefunded = Number(
+        financialSummary?.refunds_total_cents ??
+        registrations.reduce((sum, item) => sum + Number(item.refunded_cents || 0), 0)
     );
 
-    const money = cents =>
-        `${(Number(cents || 0) / 100).toFixed(2).replace(".", ",")} zł`;
+    const balance = Number(
+        financialSummary?.balance_cents ?? totalPaid - totalRefunded
+    );
 
     return (
         <div className="space-y-6">
@@ -264,9 +408,10 @@ export default function RegistrationModule({ token, user }) {
 
                 <button
                     onClick={loadRegistrations}
-                    className="flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                    disabled={loading}
+                    className="flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                 >
-                    <RefreshCw size={16} />
+                    <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
                     Odśwież
                 </button>
             </div>
@@ -296,6 +441,8 @@ export default function RegistrationModule({ token, user }) {
                         setEventId(e.target.value);
                         setAthlete(null);
                         setSelected([]);
+                        setSelectedStarts({});
+                        setFinancialSummary(null);
                     }}
                     className="w-full max-w-xl rounded-lg border border-slate-200 bg-white px-3 py-3 text-sm"
                 >
@@ -316,20 +463,89 @@ export default function RegistrationModule({ token, user }) {
 
             {eventId && (
                 <>
-                    <div className="grid gap-3 sm:grid-cols-3">
+                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                         <div className="rounded-xl border border-slate-200 bg-white p-4">
-                            <p className="text-xs text-slate-500">Zarejestrowani</p>
+                            <p className="text-xs text-slate-500">Zarejestrowani zawodnicy</p>
                             <p className="mt-1 text-2xl font-bold text-slate-950">{activeCount}</p>
                         </div>
+
                         <div className="rounded-xl border border-slate-200 bg-white p-4">
-                            <p className="text-xs text-slate-500">Zarejestrowane wpłaty</p>
+                            <p className="text-xs text-slate-500">Wszystkie wpłaty</p>
                             <p className="mt-1 text-2xl font-bold text-slate-950">{money(totalPaid)}</p>
                         </div>
+
                         <div className="rounded-xl border border-slate-200 bg-white p-4">
-                            <p className="text-xs text-slate-500">Zwroty</p>
+                            <p className="text-xs text-slate-500">Wykonane zwroty</p>
                             <p className="mt-1 text-2xl font-bold text-slate-950">{money(totalRefunded)}</p>
                         </div>
+
+                        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+                            <p className="text-xs text-emerald-700">Saldo po zwrotach</p>
+                            <p className="mt-1 text-2xl font-bold text-emerald-900">{money(balance)}</p>
+                        </div>
                     </div>
+
+                    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                        <div className="flex items-center gap-2">
+                            <Wallet size={19} className="text-slate-600" />
+                            <h3 className="font-semibold text-slate-950">
+                                Rozliczenie finansowe zawodów
+                            </h3>
+                        </div>
+
+                        {financialSummary ? (
+                            <>
+                                <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                                    <div className="rounded-lg bg-slate-50 p-3">
+                                        <p className="text-xs text-slate-500">Liczba wpłat</p>
+                                        <p className="mt-1 text-lg font-semibold">{financialSummary.payments_count ?? 0}</p>
+                                    </div>
+                                    <div className="rounded-lg bg-slate-50 p-3">
+                                        <p className="text-xs text-slate-500">Liczba zwrotów</p>
+                                        <p className="mt-1 text-lg font-semibold">{financialSummary.refunds_count ?? 0}</p>
+                                    </div>
+                                    <div className="rounded-lg bg-slate-50 p-3">
+                                        <p className="text-xs text-slate-500">Aktywne starty</p>
+                                        <p className="mt-1 text-lg font-semibold">{financialSummary.active_starts_count ?? 0}</p>
+                                    </div>
+                                    <div className="rounded-lg bg-slate-50 p-3">
+                                        <p className="text-xs text-slate-500">Wycofane starty</p>
+                                        <p className="mt-1 text-lg font-semibold">{financialSummary.withdrawn_starts_count ?? 0}</p>
+                                    </div>
+                                </div>
+
+                                <div className="mt-4">
+                                    <h4 className="mb-2 text-sm font-semibold text-slate-800">
+                                        Wpłaty według metody płatności
+                                    </h4>
+
+                                    {(financialSummary.by_method || []).length ? (
+                                        <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+                                            {financialSummary.by_method.map(item => (
+                                                <div key={item.method} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+                                                    <span className="text-slate-600">
+                                                        {paymentMethodName(item.method)}
+                                                        <span className="ml-2 text-xs text-slate-400">
+                                                            ({item.count} wpłat)
+                                                        </span>
+                                                    </span>
+                                                    <strong className="text-slate-900">{money(item.amount_cents)}</strong>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    ) : (
+                                        <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-500">
+                                            Brak zarejestrowanych wpłat.
+                                        </p>
+                                    )}
+                                </div>
+                            </>
+                        ) : (
+                            <p className="mt-3 text-sm text-slate-500">
+                                Nie udało się pobrać szczegółowego zestawienia finansowego. Odśwież dane lub sprawdź dostępność endpointu rozliczeń.
+                            </p>
+                        )}
+                    </section>
 
                     <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
                         <div className="border-b border-slate-100 p-5">
@@ -461,7 +677,7 @@ export default function RegistrationModule({ token, user }) {
 
                                 {isReferee && (
                                     <p className="mt-2 text-xs text-slate-500">
-        {`Pozostało globalnie ${freeRefereeStartsRemaining} z 5 darmowych startów sędziowskich.`}
+                                        Pozostało globalnie {freeRefereeStartsRemaining} z 5 darmowych startów sędziowskich.
                                     </p>
                                 )}
                             </div>
@@ -474,7 +690,8 @@ export default function RegistrationModule({ token, user }) {
                                     <select
                                         value={paymentMethod}
                                         onChange={e => setPaymentMethod(e.target.value)}
-                                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm"
+                                        disabled={total === 0}
+                                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm disabled:bg-slate-100"
                                     >
                                         <option value="cash">Gotówka</option>
                                         <option value="card">Karta</option>
@@ -499,12 +716,12 @@ export default function RegistrationModule({ token, user }) {
 
                             <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-5">
                                 <div>
-                                    <p className="text-xs text-slate-500">Do zapłaty</p>
+                                    <p className="text-xs text-slate-500">Do zapłaty (szacunek)</p>
                                     <p className="text-2xl font-bold text-slate-950">
                                         {money(total)}
                                     </p>
                                     <p className="mt-1 text-xs text-slate-400">
-                                        {selected.length} wybranych startów
+                                        {selected.length} wybranych startów. Ostateczną kwotę potwierdzi serwer.
                                     </p>
                                 </div>
 
@@ -528,7 +745,7 @@ export default function RegistrationModule({ token, user }) {
                                     Lista rejestracji
                                 </h3>
                                 <p className="mt-1 text-xs text-slate-500">
-                                    Starty, wpłaty i wycofania zawodników.
+                                    Starty, wpłaty, zwroty i historia rozliczeń zawodników.
                                 </p>
                             </div>
 
@@ -550,69 +767,205 @@ export default function RegistrationModule({ token, user }) {
                             </p>
                         ) : (
                             <div className="divide-y divide-slate-100">
-                                {visibleRegistrations.map(registration => (
-                                    <div key={registration.id} className="p-5">
-                                        <div className="flex flex-wrap items-start justify-between gap-3">
-                                            <div>
-                                                <p className="font-semibold text-slate-950">
-                                                    {registration.first_name} {registration.last_name}
-                                                </p>
-                                                <p className="mt-1 text-xs text-slate-500">
-                                                    {registration.license_number} · {registration.club_name}
-                                                    {registration.is_referee ? " · Sędzia" : ""}
-                                                </p>
-                                            </div>
-                                            <div className="text-right text-sm">
-                                                <p className="font-semibold text-slate-900">
-                                                    {money(registration.paid_cents - registration.refunded_cents)}
-                                                </p>
-                                                <p className="text-xs text-slate-400">
-                                                    Wpłaty {money(registration.paid_cents)} · Zwroty {money(registration.refunded_cents)}
-                                                </p>
-                                            </div>
-                                        </div>
+                                {visibleRegistrations.map(registration => {
+                                    const activeStarts = (registration.starts || []).filter(
+                                        start => start.status === "active"
+                                    );
+                                    const chosenIds = selectedStarts[registration.id] || [];
+                                    const selectedActiveStarts = activeStarts.filter(
+                                        start => chosenIds.includes(start.id)
+                                    );
+                                    const selectedRefund = selectedActiveStarts.reduce(
+                                        (sum, start) => sum + getStartRefund(start),
+                                        0
+                                    );
+                                    const payments = registration.payments || [];
 
-                                        <div className="mt-4 space-y-2">
-                                            {registration.starts.map(start => (
-                                                <div
-                                                    key={start.id}
-                                                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-3"
-                                                >
-                                                    <div>
-                                                        <p className="text-sm font-medium text-slate-800">
-                                                            {start.competition_name}
-                                                        </p>
-                                                        <p className="mt-1 text-xs text-slate-500">
-                                                            {start.status === "withdrawn"
-                                                                ? "Wycofany"
-                                                                : start.is_free
-                                                                    ? "Darmowy start sędziowski"
-                                                                    : "Aktywny"}
-                                                            {" · "}
-                                                            {money(start.price_cents)}
-                                                        </p>
-                                                    </div>
+                                    return (
+                                        <div key={registration.id} className="p-5">
+                                            <div className="flex flex-wrap items-start justify-between gap-3">
+                                                <div>
+                                                    <p className="font-semibold text-slate-950">
+                                                        {registration.first_name} {registration.last_name}
+                                                    </p>
+                                                    <p className="mt-1 text-xs text-slate-500">
+                                                        {registration.license_number} · {registration.club_name}
+                                                        {registration.is_referee ? " · Sędzia" : ""}
+                                                    </p>
+                                                </div>
 
-                                                    {start.status === "active" && (
+                                                <div className="text-right text-sm">
+                                                    <p className="font-semibold text-slate-900">
+                                                        {money(Number(registration.paid_cents || 0) - Number(registration.refunded_cents || 0))}
+                                                    </p>
+                                                    <p className="text-xs text-slate-400">
+                                                        Wpłaty {money(registration.paid_cents)} · Zwroty {money(registration.refunded_cents)}
+                                                    </p>
+                                                </div>
+                                            </div>
+
+                                            <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                                                <div className="flex flex-wrap gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => selectAllStarts(registration)}
+                                                        disabled={!activeStarts.length}
+                                                        className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                                                    >
+                                                        <CheckSquare size={14} />
+                                                        Zaznacz wszystkie aktywne
+                                                    </button>
+
+                                                    {chosenIds.length > 0 && (
                                                         <button
-                                                            onClick={() => withdrawStart(registration, start)}
-                                                            className="flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50"
+                                                            type="button"
+                                                            onClick={() => clearStartSelection(registration.id)}
+                                                            className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
                                                         >
-                                                            <RotateCcw size={14} />
-                                                            Wycofaj i zwróć
+                                                            Odznacz
                                                         </button>
                                                     )}
-
-                                                    {start.status === "withdrawn" && (
-                                                        <span className="text-xs font-medium text-slate-400">
-                                                            {money(start.refunded_cents)} zwrotu
-                                                        </span>
-                                                    )}
                                                 </div>
-                                            ))}
+
+                                                {selectedActiveStarts.length > 0 && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => withdrawSelectedStarts(registration)}
+                                                        className="flex items-center gap-2 rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700"
+                                                    >
+                                                        <RotateCcw size={14} />
+                                                        Wycofaj {selectedActiveStarts.length} i zwróć {money(selectedRefund)}
+                                                    </button>
+                                                )}
+                                            </div>
+
+                                            <div className="mt-3 space-y-2">
+                                                {(registration.starts || []).map(start => (
+                                                    <div
+                                                        key={start.id}
+                                                        className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-3"
+                                                    >
+                                                        <div className="flex items-center gap-3">
+                                                            {start.status === "active" ? (
+                                                                <input
+                                                                    type="checkbox"
+                                                                    checked={chosenIds.includes(start.id)}
+                                                                    onChange={() => toggleStartSelection(registration.id, start.id)}
+                                                                    className="h-4 w-4 rounded border-slate-300"
+                                                                    aria-label={`Zaznacz start ${start.competition_name}`}
+                                                                />
+                                                            ) : (
+                                                                <span className="w-4" />
+                                                            )}
+
+                                                            <div>
+                                                                <p className="text-sm font-medium text-slate-800">
+                                                                    {start.competition_name}
+                                                                </p>
+                                                                <p className="mt-1 text-xs text-slate-500">
+                                                                    {start.status === "withdrawn"
+                                                                        ? "Wycofany"
+                                                                        : start.is_free
+                                                                            ? "Darmowy start sędziowski"
+                                                                            : "Aktywny"}
+                                                                    {" · "}
+                                                                    Cena: {money(start.price_cents)}
+                                                                    {" · "}
+                                                                    Wpłacono: {money(start.paid_cents)}
+                                                                    {" · "}
+                                                                    Zwrot: {money(start.refunded_cents)}
+                                                                </p>
+                                                            </div>
+                                                        </div>
+
+                                                        {start.status === "active" && (
+                                                            <button
+                                                                onClick={() => withdrawStart(registration, start)}
+                                                                className="flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50"
+                                                            >
+                                                                <RotateCcw size={14} />
+                                                                Wycofaj i zwróć
+                                                            </button>
+                                                        )}
+
+                                                        {start.status === "withdrawn" && (
+                                                            <span className="text-xs font-medium text-slate-400">
+                                                                {money(start.refunded_cents)} zwrotu
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                ))}
+                                            </div>
+
+                                            <div className="mt-4 border-t border-slate-100 pt-3">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => toggleHistory(registration.id)}
+                                                    className="flex items-center gap-2 text-sm font-medium text-slate-700 hover:text-slate-950"
+                                                >
+                                                    <History size={16} />
+                                                    Historia wpłat i zwrotów ({payments.length} wpłat)
+                                                    {expandedHistory[registration.id]
+                                                        ? <ChevronUp size={16} />
+                                                        : <ChevronDown size={16} />}
+                                                </button>
+
+                                                {expandedHistory[registration.id] && (
+                                                    <div className="mt-3 space-y-3">
+                                                        {payments.length === 0 ? (
+                                                            <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-500">
+                                                                Brak historii wpłat.
+                                                            </p>
+                                                        ) : payments.map(payment => (
+                                                            <div key={payment.id} className="rounded-lg border border-slate-200 p-3">
+                                                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                                                    <div className="flex items-start gap-2">
+                                                                        <Banknote size={16} className="mt-0.5 text-emerald-600" />
+                                                                        <div>
+                                                                            <p className="text-sm font-semibold text-slate-800">
+                                                                                Wpłata: {money(payment.amount_cents)}
+                                                                            </p>
+                                                                            <p className="mt-1 text-xs text-slate-500">
+                                                                                {paymentMethodName(payment.method)} · {dateTime(payment.paid_at)}
+                                                                            </p>
+                                                                            {payment.description && (
+                                                                                <p className="mt-1 text-xs text-slate-500">
+                                                                                    {payment.description}
+                                                                                </p>
+                                                                            )}
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+
+                                                                {(payment.refunds || []).length > 0 && (
+                                                                    <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+                                                                        {payment.refunds.map(refund => (
+                                                                            <div key={refund.id} className="flex flex-wrap items-start justify-between gap-2 pl-2">
+                                                                                <div>
+                                                                                    <p className="text-sm font-medium text-red-700">
+                                                                                        Zwrot: {money(refund.amount_cents)}
+                                                                                    </p>
+                                                                                    <p className="mt-1 text-xs text-slate-500">
+                                                                                        {dateTime(refund.refunded_at)}
+                                                                                    </p>
+                                                                                    {refund.description && (
+                                                                                        <p className="mt-1 text-xs text-slate-500">
+                                                                                            {refund.description}
+                                                                                        </p>
+                                                                                    )}
+                                                                                </div>
+                                                                            </div>
+                                                                        ))}
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
                                         </div>
-                                    </div>
-                                ))}
+                                    );
+                                })}
                             </div>
                         )}
                     </section>

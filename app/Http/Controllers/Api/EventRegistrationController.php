@@ -31,7 +31,7 @@ class EventRegistrationController extends Controller
                 'athlete.club:id,name,short_name',
                 'starts.eventCompetition.competition',
                 'starts.paymentAllocations.refundAllocations',
-                'payments',
+                'payments.refunds.recordedBy',
             ])
             ->orderByDesc('created_at');
 
@@ -233,7 +233,7 @@ class EventRegistrationController extends Controller
             'athlete.club',
             'starts.eventCompetition.competition',
             'starts.paymentAllocations',
-            'payments',
+            'payments.refunds.recordedBy',
         ]);
 
         return response()->json([
@@ -355,7 +355,7 @@ class EventRegistrationController extends Controller
                 'athlete.club',
                 'starts.eventCompetition.competition',
                 'starts.paymentAllocations.refundAllocations',
-                'payments',
+                'payments.refunds.recordedBy',
             ])
             ->firstOrFail();
 
@@ -406,10 +406,197 @@ class EventRegistrationController extends Controller
                         ),
                 ];
             })->values(),
-            'payments' => $registration->payments,
+            'payments' => $registration->payments->map(function ($payment) {
+                return [
+                    'id' => $payment->id,
+                    'amount_cents' => (int) $payment->amount_cents,
+                    'method' => $payment->method,
+                    'paid_at' => $payment->paid_at,
+                    'description' => $payment->description,
+                    'refunds' => $payment->refunds->map(function ($refund) {
+                        return [
+                            'id' => $refund->id,
+                            'amount_cents' => (int) $refund->amount_cents,
+                            'refunded_at' => $refund->refunded_at,
+                            'description' => $refund->description,
+                        ];
+                    })->values(),
+                ];
+            })->values(),
             'paid_cents' => $paid,
             'refunded_cents' => $refunded,
             'active_starts_count' => $activeStarts->count(),
         ];
+    }
+
+    /**
+     * Zbiorcze wycofanie kilku startów zawodnika.
+     * Każdy start otrzymuje osobny, kontrolowany zwrot.
+     */
+    public function withdrawStarts(
+        Request $request,
+        Event $event,
+        EventRegistration $registration
+    ) {
+        $data = $request->validate([
+            'start_ids' => ['required', 'array', 'min:1'],
+            'start_ids.*' => ['required', 'integer', 'distinct', 'exists:event_starts,id'],
+        ]);
+
+        $result = DB::transaction(function () use (
+            $request,
+            $event,
+            $registration,
+            $data
+        ) {
+            $lockedRegistration = EventRegistration::whereKey($registration->id)
+                ->where('event_id', $event->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $lockedEvent = Event::whereKey($event->id)->firstOrFail();
+
+            if (
+                $lockedEvent->status === 'completed' &&
+                $request->user()->role !== 'admin'
+            ) {
+                abort(403, 'Tylko administrator może wycofać starty po zakończeniu zawodów.');
+            }
+
+            $starts = EventStart::where('event_registration_id', $lockedRegistration->id)
+                ->whereIn('id', $data['start_ids'])
+                ->lockForUpdate()
+                ->get();
+
+            if ($starts->count() !== count($data['start_ids'])) {
+                throw ValidationException::withMessages([
+                    'start_ids' => 'Co najmniej jeden wybrany start nie należy do tej rejestracji.',
+                ]);
+            }
+
+            if ($starts->contains(fn ($start) => $start->status !== 'active')) {
+                throw ValidationException::withMessages([
+                    'start_ids' => 'Co najmniej jeden z wybranych startów jest już wycofany.',
+                ]);
+            }
+
+            $refundTotal = 0;
+            $withdrawnCount = 0;
+
+            foreach ($starts as $start) {
+                $allocations = PaymentAllocation::where('event_start_id', $start->id)
+                    ->with('refundAllocations')
+                    ->lockForUpdate()
+                    ->get();
+
+                foreach ($allocations as $allocation) {
+                    $alreadyRefunded = (int) $allocation->refundAllocations
+                        ->sum('amount_cents');
+
+                    $remaining = (int) $allocation->amount_cents - $alreadyRefunded;
+
+                    if ($remaining <= 0) {
+                        continue;
+                    }
+
+                    $refund = Refund::create([
+                        'payment_id' => $allocation->payment_id,
+                        'amount_cents' => $remaining,
+                        'refunded_at' => now(),
+                        'recorded_by' => $request->user()->id,
+                        'description' => 'Automatyczny zwrot za zbiorcze wycofanie startu.',
+                    ]);
+
+                    RefundAllocation::create([
+                        'refund_id' => $refund->id,
+                        'payment_allocation_id' => $allocation->id,
+                        'amount_cents' => $remaining,
+                    ]);
+
+                    $refundTotal += $remaining;
+                }
+
+                $start->update([
+                    'status' => 'withdrawn',
+                    'withdrawn_at' => now(),
+                ]);
+
+                $withdrawnCount++;
+            }
+
+            $activeStarts = EventStart::where(
+                'event_registration_id',
+                $lockedRegistration->id
+            )->where('status', 'active')->count();
+
+            $lockedRegistration->update([
+                'status' => $activeStarts === 0
+                    ? 'withdrawn'
+                    : 'partially_withdrawn',
+            ]);
+
+            return [
+                'refund_cents' => $refundTotal,
+                'withdrawn_count' => $withdrawnCount,
+                'registration_id' => $lockedRegistration->id,
+            ];
+        });
+
+        return response()->json([
+            'message' => 'Wycofano ' . $result['withdrawn_count'] .
+                ' startów. Zwroty zostały zapisane.',
+            'refund_cents' => $result['refund_cents'],
+            'withdrawn_count' => $result['withdrawn_count'],
+            'data' => $this->getRegistration(
+                $event,
+                $result['registration_id']
+            ),
+        ]);
+    }
+
+    /**
+     * Podsumowanie finansowe całych zawodów.
+     */
+    public function financialSummary(Event $event)
+    {
+        $payments = Payment::whereHas('registration', function ($query) use ($event) {
+            $query->where('event_id', $event->id);
+        })->get();
+
+        $refunds = Refund::whereIn(
+            'payment_id',
+            $payments->pluck('id')
+        )->get();
+
+        $paidTotal = (int) $payments->sum('amount_cents');
+        $refundedTotal = (int) $refunds->sum('amount_cents');
+
+        $activeStarts = EventStart::whereHas('registration', function ($query) use ($event) {
+            $query->where('event_id', $event->id);
+        })->where('status', 'active')->count();
+
+        $withdrawnStarts = EventStart::whereHas('registration', function ($query) use ($event) {
+            $query->where('event_id', $event->id);
+        })->where('status', 'withdrawn')->count();
+
+        $byMethod = $payments->groupBy('method')->map(function ($items, $method) {
+            return [
+                'method' => $method,
+                'count' => $items->count(),
+                'amount_cents' => (int) $items->sum('amount_cents'),
+            ];
+        })->values();
+
+        return response()->json([
+            'event_id' => $event->id,
+            'payments_total_cents' => $paidTotal,
+            'refunds_total_cents' => $refundedTotal,
+            'balance_cents' => $paidTotal - $refundedTotal,
+            'payments_count' => $payments->count(),
+            'refunds_count' => $refunds->count(),
+            'active_starts_count' => $activeStarts,
+            'withdrawn_starts_count' => $withdrawnStarts,
+            'by_method' => $byMethod,
+        ]);
     }
 }

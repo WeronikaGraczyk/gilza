@@ -115,6 +115,22 @@ Route::middleware([
             'withdrawStart'
         ]
     );
+
+    Route::post(
+        '/events/{event}/registrations/{registration}/withdraw-starts',
+        [
+            \App\Http\Controllers\Api\EventRegistrationController::class,
+            'withdrawStarts'
+        ]
+    );
+
+    Route::get(
+        '/events/{event}/financial-summary',
+        [
+            \App\Http\Controllers\Api\EventRegistrationController::class,
+            'financialSummary'
+        ]
+    );
 });
 // KARTY STARTOWE I WYNIKI
 Route::middleware([
@@ -144,5 +160,41 @@ Route::middleware([
     Route::put('/scorecards/{code}/poper-result', [
         \App\Http\Controllers\Api\ScorecardController::class,
         'savePoper'
+    ]);
+});
+// OPŁATY CZŁONKOWSKIE KLUBU GILZA PLESZEW - TYLKO ADMIN
+Route::middleware([
+    'auth:sanctum',
+    EnsureUserHasRole::class . ':admin',
+])->prefix('admin')->group(function () {
+    Route::get('/club-membership-fees', [
+        \App\Http\Controllers\Api\ClubMembershipFeeController::class,
+        'index'
+    ]);
+
+    Route::post('/club-membership-fees/{membership}/payments', [
+        \App\Http\Controllers\Api\ClubMembershipFeeController::class,
+        'storePayment'
+    ]);
+});
+
+// Konfiguracja rodzajów opłat klubowych i cennika
+Route::middleware([
+    'auth:sanctum',
+    EnsureUserHasRole::class . ':admin',
+])->prefix('admin')->group(function () {
+    Route::post('/club-fee-types', [
+        \App\Http\Controllers\Api\ClubMembershipFeeController::class,
+        'storeType'
+    ]);
+
+    Route::patch('/club-fee-types/{feeType}', [
+        \App\Http\Controllers\Api\ClubMembershipFeeController::class,
+        'updateType'
+    ]);
+
+    Route::put('/club-fee-types/{feeType}/prices/{year}', [
+        \App\Http\Controllers\Api\ClubMembershipFeeController::class,
+        'storePrice'
     ]);
 });

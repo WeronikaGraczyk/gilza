@@ -12,48 +12,56 @@ function escapeHtml(value) {
     })[char]);
 }
 
-function standardScorecard() {
-    return `
-        <section class="score-area">
-            <div class="score-heading">KARTA WYNIKÓW — KONKURENCJA PUNKTOWA</div>
+function standardScorecard(card) {
+    const seriesCount = Math.min(20, Math.max(1, Number(card.series_count || 1)));
+
+    const seriesHtml = Array.from({ length: seriesCount }, (_, index) => `
+        <div class="series-block">
+            <div class="series-title">SERIA ${index + 1}</div>
             <table class="shots">
                 <thead>
                     <tr>
-                        <th>Seria 1</th>
+                        <th>RZĄD</th>
                         ${Array.from({ length: 5 }, (_, i) => `<th>${i + 1}</th>`).join("")}
                         <th class="sum">SUMA</th>
                     </tr>
                 </thead>
                 <tbody>
                     <tr>
-                        <td class="series-label">Punkty</td>
+                        <td class="series-label">I</td>
                         ${Array.from({ length: 5 }, () => '<td class="shot"></td>').join("")}
                         <td class="sum-cell"></td>
                     </tr>
                     <tr>
-                        <td class="series-label">Seria 2</td>
-                        ${Array.from({ length: 5 }, (_, i) => `<td class="shot"></td>`).join("")}
-                        <td class="sum-cell"></td>
-                    </tr>
-                    <tr>
-                        <td class="series-label">Punkty</td>
+                        <td class="series-label">II</td>
                         ${Array.from({ length: 5 }, () => '<td class="shot"></td>').join("")}
                         <td class="sum-cell"></td>
                     </tr>
                 </tbody>
             </table>
+        </div>
+    `).join("");
+
+    return `
+        <section class="score-area">
+            <div class="score-heading">
+                KARTA WYNIKÓW — KONKURENCJA PUNKTOWA
+                <span class="series-count">LICZBA SERII: ${seriesCount}</span>
+            </div>
+            <div class="series-container">
+                ${seriesHtml}
+            </div>
             <div class="total-row">
                 <div><span>WYNIK ŁĄCZNY — PUNKTY</span><strong></strong></div>
                 <div><span>X10</span><strong></strong></div>
                 <div><span>PODPIS SĘDZIEGO</span><strong></strong></div>
             </div>
             <div class="score-note">
-                Wyniki wpisywać czytelnie. Puste pole oznacza brak wpisu.
+                Każdy rząd zawiera 5 przestrzelin. Puste pole oznacza brak wpisu.
             </div>
         </section>
     `;
 }
-
 function poperScorecard(card) {
     return `
         <section class="poper-area">
@@ -157,7 +165,7 @@ export default function ScorecardPrintButton({ cards, token }) {
                             ${card.is_referee ? '<div class="referee">SĘDZIA</div>' : ""}
                         </div>
 
-                        ${isPoper ? poperScorecard(card) : standardScorecard()}
+                        ${isPoper ? poperScorecard(card) : standardScorecard(card)}
 
                         <div class="ticket-footer">
                             <div class="ticket-code">
@@ -346,6 +354,28 @@ export default function ScorecardPrintButton({ cards, token }) {
         background: #f4f4f4;
     }
 
+    .series-container {
+        display: flex;
+        flex-direction: column;
+        gap: 2mm;
+    }
+
+    .series-block {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    .series-title {
+        font-size: 6pt;
+        font-weight: 800;
+        margin-bottom: 0.5mm;
+    }
+
+    .series-count {
+        display: block;
+        font-size: 6pt;
+        margin-top: 1mm;
+    }
     .total-row {
         display: grid;
         grid-template-columns: 1fr 17mm 1fr;
