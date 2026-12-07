@@ -20,10 +20,16 @@ import {
     ArrowUpRight,
     LogOut,
     LockKeyhole,
+    Pencil,
+    UserPlus,
+    Save,
+    X,
+    RefreshCw,
 } from "lucide-react";
 import { createRoot } from "react-dom/client";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
+import DataModule from "@/modules";
 
 const navigation = [
     {
@@ -56,7 +62,7 @@ const navigation = [
     },
 ];
 
-function Sidebar({ user }) {
+function Sidebar({ user, page, setPage, onLogout }) {
     return (
         <aside className="fixed inset-y-0 left-0 z-30 flex w-64 flex-col border-r border-slate-200 bg-white">
             <div className="flex h-[76px] items-center gap-3 border-b border-slate-200 px-6">
@@ -64,31 +70,25 @@ function Sidebar({ user }) {
                     <Target size={23} strokeWidth={2.2} />
                 </div>
                 <div>
-                    <div className="text-xl font-bold tracking-tight text-slate-950">
-                        GILZA
-                    </div>
-                    <div className="text-[10px] font-medium uppercase tracking-[0.18em] text-slate-400">
-                        System zawodów
-                    </div>
+                    <div className="text-xl font-bold tracking-tight text-slate-950">GILZA</div>
+                    <div className="text-[10px] font-medium uppercase tracking-[0.18em] text-slate-400">System zawodów</div>
                 </div>
             </div>
 
             <nav className="flex-1 space-y-7 overflow-y-auto px-4 py-6">
-                {navigation.map((group) => (
+                {navigation.map(group => (
                     <div key={group.title}>
-                        <p className="mb-3 px-3 text-[10px] font-bold tracking-[0.16em] text-slate-400">
-                            {group.title}
-                        </p>
+                        <p className="mb-3 px-3 text-[10px] font-bold tracking-[0.16em] text-slate-400">{group.title}</p>
                         <div className="space-y-1">
-                            {group.items.map((item) => {
+                            {group.items.map(item => {
                                 const Icon = item.icon;
+                                const selected = page === item.label;
                                 return (
                                     <button
                                         key={item.label}
+                                        onClick={() => setPage(item.label)}
                                         className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium transition ${
-                                            item.active
-                                                ? "bg-slate-950 text-white shadow-sm"
-                                                : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"
+                                            selected ? "bg-slate-950 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"
                                         }`}
                                     >
                                         <Icon size={17} strokeWidth={1.8} />
@@ -104,21 +104,20 @@ function Sidebar({ user }) {
             <div className="border-t border-slate-200 p-4">
                 <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3">
                     <div className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-200 text-sm font-bold text-slate-700">
-                        A
+                        {(user?.name || "U").charAt(0).toUpperCase()}
                     </div>
                     <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold text-slate-900">
-                            Administrator
-                        </p>
+                        <p className="truncate text-sm font-semibold text-slate-900">{user?.name || "Użytkownik"}</p>
                         <p className="text-xs text-slate-500">{user?.role === "admin" ? "Administrator" : "Operator"}</p>
                     </div>
-                    <ChevronDown size={16} className="text-slate-400" />
+                    <button onClick={onLogout} title="Wyloguj się" className="rounded-lg p-2 text-slate-500 hover:bg-slate-200 hover:text-slate-900">
+                        <LogOut size={17} />
+                    </button>
                 </div>
             </div>
         </aside>
     );
 }
-
 function StatCard({ title, value, description, icon: Icon }) {
     return (
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -136,17 +135,576 @@ function StatCard({ title, value, description, icon: Icon }) {
     );
 }
 
-function Dashboard({ user, onLogout }) {
+
+// Wspolna komunikacja z API
+async function apiRequest(url, token, options = {}) {
+    const headers = {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+        ...(options.body ? { "Content-Type": "application/json" } : {}),
+        ...options.headers,
+    };
+
+    const response = await fetch(url, {
+        ...options,
+        headers,
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+        const validationError = data.errors
+            ? Object.values(data.errors).flat()[0]
+            : null;
+
+        throw new Error(validationError || data.message || "Wystąpił błąd komunikacji z serwerem.");
+    }
+
+    return data;
+}
+
+function EmptyState({ title, description }) {
+    return (
+        <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
+            <Users size={30} className="mx-auto text-slate-300" />
+            <p className="mt-3 font-semibold text-slate-800">{title}</p>
+            <p className="mt-1 text-sm text-slate-500">{description}</p>
+        </div>
+    );
+}
+
+function AthletesPage({ token }) {
+    const [athletes, setAthletes] = useState([]);
+    const [clubs, setClubs] = useState([]);
+    const [search, setSearch] = useState("");
+    const [filter, setFilter] = useState("true");
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState("");
+    const [success, setSuccess] = useState("");
+    const [warnings, setWarnings] = useState([]);
+    const [modal, setModal] = useState(false);
+    const [editingId, setEditingId] = useState(null);
+
+    const emptyForm = {
+        first_name: "",
+        last_name: "",
+        club_id: "",
+        license_number: "",
+        numeric_license_number: "",
+        card_uid: "",
+        phone: "",
+        email: "",
+    };
+
+    const [form, setForm] = useState(emptyForm);
+
+    async function loadAthletes() {
+        setLoading(true);
+        setError("");
+
+        try {
+            const params = new URLSearchParams({
+                q: search,
+                active: filter,
+                per_page: "100",
+            });
+
+            const data = await apiRequest(`/api/athletes?${params}`, token);
+            setAthletes(data.data || []);
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setLoading(false);
+        }
+    }
+
+    async function loadClubs() {
+        try {
+            const data = await apiRequest("/api/clubs?active=true&per_page=100", token);
+            setClubs(data.data || []);
+        } catch (err) {
+            setError(err.message);
+        }
+    }
+
+    useEffect(() => {
+        loadAthletes();
+        loadClubs();
+    }, []);
+
+    function openNew() {
+        setEditingId(null);
+        setForm(emptyForm);
+        setWarnings([]);
+        setError("");
+        setSuccess("");
+        setModal(true);
+    }
+
+    function openEdit(athlete) {
+        setEditingId(athlete.id);
+        setForm({
+            first_name: athlete.first_name || "",
+            last_name: athlete.last_name || "",
+            club_id: String(athlete.club_id || ""),
+            license_number: athlete.license_number || "",
+            numeric_license_number: athlete.numeric_license_number || "",
+            card_uid: athlete.card_uid || "",
+            phone: athlete.phone || "",
+            email: athlete.email || "",
+        });
+        setWarnings([]);
+        setError("");
+        setSuccess("");
+        setModal(true);
+    }
+
+    function updateField(event) {
+        const { name, value } = event.target;
+        setForm(previous => ({ ...previous, [name]: value }));
+    }
+
+    async function submitForm(event) {
+        event.preventDefault();
+        setError("");
+        setSuccess("");
+        setWarnings([]);
+
+        try {
+            const payload = {
+                ...form,
+                club_id: Number(form.club_id),
+                numeric_license_number: form.numeric_license_number || null,
+                card_uid: form.card_uid || null,
+                phone: form.phone || null,
+                email: form.email || null,
+            };
+
+            const data = await apiRequest(
+                editingId ? `/api/athletes/${editingId}` : "/api/athletes",
+                token,
+                {
+                    method: editingId ? "PUT" : "POST",
+                    body: JSON.stringify(payload),
+                }
+            );
+
+            setWarnings(data.warnings || []);
+            setSuccess(data.message || "Zapisano zawodnika.");
+            setModal(false);
+            await loadAthletes();
+        } catch (err) {
+            setError(err.message);
+        }
+    }
+
+    async function toggleActive(athlete) {
+        const next = !athlete.is_active;
+        const question = next
+            ? `Czy aktywować zawodnika ${athlete.first_name} ${athlete.last_name}?`
+            : `Czy dezaktywować zawodnika ${athlete.first_name} ${athlete.last_name}?`;
+
+        if (!window.confirm(question)) return;
+
+        try {
+            await apiRequest(`/api/athletes/${athlete.id}/active`, token, {
+                method: "PATCH",
+                body: JSON.stringify({ is_active: next }),
+            });
+            setSuccess(next ? "Zawodnik aktywowany." : "Zawodnik dezaktywowany.");
+            await loadAthletes();
+        } catch (err) {
+            setError(err.message);
+        }
+    }
+
+    return (
+        <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                    <h2 className="text-2xl font-bold tracking-tight text-slate-950">Zawodnicy</h2>
+                    <p className="mt-1 text-sm text-slate-500">Baza zawodników zarejestrowanych w systemie.</p>
+                </div>
+                <button onClick={openNew} className="flex items-center gap-2 rounded-lg bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800">
+                    <UserPlus size={17} /> Dodaj zawodnika
+                </button>
+            </div>
+
+            {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
+            {success && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{success}</div>}
+            {warnings.map((warning, index) => (
+                <div key={index} className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">{warning}</div>
+            ))}
+
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                <form onSubmit={(event) => { event.preventDefault(); loadAthletes(); }} className="flex flex-wrap gap-3">
+                    <div className="relative min-w-[220px] flex-1">
+                        <Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input
+                            value={search}
+                            onChange={event => setSearch(event.target.value)}
+                            placeholder="Szukaj: nazwisko, licencja, klub..."
+                            className="w-full rounded-lg border border-slate-200 py-2.5 pl-10 pr-3 text-sm outline-none focus:border-slate-500"
+                        />
+                    </div>
+                    <select value={filter} onChange={event => setFilter(event.target.value)} className="rounded-lg border border-slate-200 px-3 py-2.5 text-sm">
+                        <option value="true">Aktywni</option>
+                        <option value="false">Nieaktywni</option>
+                    </select>
+                    <button type="submit" className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium hover:bg-slate-50">Szukaj</button>
+                    <button type="button" onClick={() => { setSearch(""); setFilter("true"); }} className="rounded-lg p-2.5 text-slate-500 hover:bg-slate-100" title="Wyczyść filtry">
+                        <RefreshCw size={17} />
+                    </button>
+                </form>
+            </div>
+
+            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+                    <p className="text-sm font-semibold text-slate-800">Lista zawodników</p>
+                    <span className="text-xs text-slate-500">{athletes.length} wyników</span>
+                </div>
+
+                {loading ? (
+                    <div className="p-8 text-center text-sm text-slate-500">Ładowanie zawodników...</div>
+                ) : athletes.length === 0 ? (
+                    <div className="p-5">
+                        <EmptyState title="Brak zawodników" description="Zmień kryteria wyszukiwania lub dodaj pierwszego zawodnika." />
+                    </div>
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                                <tr>
+                                    <th className="px-5 py-3 font-semibold">Zawodnik</th>
+                                    <th className="px-5 py-3 font-semibold">Klub</th>
+                                    <th className="px-5 py-3 font-semibold">Numer licencji</th>
+                                    <th className="px-5 py-3 font-semibold">Status</th>
+                                    <th className="px-5 py-3 text-right font-semibold">Akcje</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                                {athletes.map(athlete => (
+                                    <tr key={athlete.id} className="hover:bg-slate-50/70">
+                                        <td className="px-5 py-3.5">
+                                            <p className="font-semibold text-slate-900">{athlete.first_name} {athlete.last_name}</p>
+                                            <p className="mt-0.5 text-xs text-slate-400">{athlete.email || athlete.phone || "—"}</p>
+                                        </td>
+                                        <td className="px-5 py-3.5 text-slate-600">{athlete.club?.short_name || athlete.club?.name || "—"}</td>
+                                        <td className="px-5 py-3.5 font-mono text-xs text-slate-700">{athlete.license_number}</td>
+                                        <td className="px-5 py-3.5">
+                                            <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${athlete.is_active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+                                                {athlete.is_active ? "Aktywny" : "Nieaktywny"}
+                                            </span>
+                                        </td>
+                                        <td className="px-5 py-3.5">
+                                            <div className="flex justify-end gap-2">
+                                                <button onClick={() => openEdit(athlete)} className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-100" title="Edytuj">
+                                                    <Pencil size={15} />
+                                                </button>
+                                                <button onClick={() => toggleActive(athlete)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100">
+                                                    {athlete.is_active ? "Dezaktywuj" : "Aktywuj"}
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </div>
+
+            {modal && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/40 p-4">
+                    <div className="my-8 w-full max-w-2xl rounded-2xl bg-white shadow-2xl">
+                        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+                            <div>
+                                <h3 className="font-bold text-slate-950">{editingId ? "Edytuj zawodnika" : "Dodaj zawodnika"}</h3>
+                                <p className="mt-1 text-xs text-slate-500">Pola oznaczone * są wymagane.</p>
+                            </div>
+                            <button onClick={() => setModal(false)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"><X size={19} /></button>
+                        </div>
+
+                        <form onSubmit={submitForm} className="space-y-5 p-6">
+                            <div className="grid gap-4 sm:grid-cols-2">
+                                <label className="text-sm font-medium text-slate-700">Imię *
+                                    <input required name="first_name" value={form.first_name} onChange={updateField} className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-slate-500" />
+                                </label>
+                                <label className="text-sm font-medium text-slate-700">Nazwisko *
+                                    <input required name="last_name" value={form.last_name} onChange={updateField} className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-slate-500" />
+                                </label>
+                                <label className="text-sm font-medium text-slate-700 sm:col-span-2">Klub *
+                                    <select required name="club_id" value={form.club_id} onChange={updateField} className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-slate-500">
+                                        <option value="">Wybierz klub</option>
+                                        {clubs.map(club => <option key={club.id} value={club.id}>{club.name}</option>)}
+                                    </select>
+                                    {clubs.length === 0 && <span className="mt-1 block text-xs text-amber-700">Najpierw dodaj aktywny klub.</span>}
+                                </label>
+                                <label className="text-sm font-medium text-slate-700">Numer licencji *
+                                    <input required name="license_number" value={form.license_number} onChange={updateField} className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-slate-500" />
+                                </label>
+                                <label className="text-sm font-medium text-slate-700">Numer licencji (cyfrowy)
+                                    <input name="numeric_license_number" value={form.numeric_license_number} onChange={updateField} className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-slate-500" />
+                                </label>
+                                <label className="text-sm font-medium text-slate-700">UID karty
+                                    <input name="card_uid" value={form.card_uid} onChange={updateField} className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-slate-500" />
+                                </label>
+                                <label className="text-sm font-medium text-slate-700">Telefon
+                                    <input name="phone" value={form.phone} onChange={updateField} className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-slate-500" />
+                                </label>
+                                <label className="text-sm font-medium text-slate-700 sm:col-span-2">E-mail
+                                    <input type="email" name="email" value={form.email} onChange={updateField} className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-slate-500" />
+                                </label>
+                            </div>
+
+                            <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
+                                <button type="button" onClick={() => setModal(false)} className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600">Anuluj</button>
+                                <button type="submit" className="flex items-center gap-2 rounded-lg bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800">
+                                    <Save size={16} /> Zapisz zawodnika
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
+function ClubsPage({ token, user }) {
+    const [clubs, setClubs] = useState([]);
+    const [search, setSearch] = useState("");
+    const [filter, setFilter] = useState("true");
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState("");
+    const [success, setSuccess] = useState("");
+    const [modal, setModal] = useState(false);
+    const [editingId, setEditingId] = useState(null);
+    const [form, setForm] = useState({
+        name: "",
+        short_name: "",
+        pzss_club_id: "",
+        city: "",
+    });
+
+    const isAdmin = user?.role === "admin";
+
+    async function loadClubs() {
+        setLoading(true);
+        setError("");
+
+        try {
+            const params = new URLSearchParams({
+                q: search,
+                active: filter,
+                per_page: "100",
+            });
+
+            const data = await apiRequest(`/api/clubs?${params}`, token);
+            setClubs(data.data || []);
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setLoading(false);
+        }
+    }
+
+    useEffect(() => {
+        loadClubs();
+    }, []);
+
+    function openNew() {
+        setEditingId(null);
+        setForm({ name: "", short_name: "", pzss_club_id: "", city: "" });
+        setError("");
+        setModal(true);
+    }
+
+    function openEdit(club) {
+        setEditingId(club.id);
+        setForm({
+            name: club.name || "",
+            short_name: club.short_name || "",
+            pzss_club_id: club.pzss_club_id || "",
+            city: club.city || "",
+        });
+        setError("");
+        setModal(true);
+    }
+
+    async function submitForm(event) {
+        event.preventDefault();
+        setError("");
+        setSuccess("");
+
+        try {
+            const data = await apiRequest(
+                editingId ? `/api/clubs/${editingId}` : "/api/clubs",
+                token,
+                {
+                    method: editingId ? "PUT" : "POST",
+                    body: JSON.stringify({
+                        ...form,
+                        short_name: form.short_name || null,
+                        pzss_club_id: form.pzss_club_id || null,
+                        city: form.city || null,
+                    }),
+                }
+            );
+
+            setSuccess(data.message || "Zapisano klub.");
+            setModal(false);
+            await loadClubs();
+        } catch (err) {
+            setError(err.message);
+        }
+    }
+
+    async function toggleActive(club) {
+        const next = !club.is_active;
+
+        if (!window.confirm(`${next ? "Aktywować" : "Dezaktywować"} klub ${club.name}?`)) return;
+
+        try {
+            const data = await apiRequest(`/api/clubs/${club.id}/active`, token, {
+                method: "PATCH",
+                body: JSON.stringify({ is_active: next }),
+            });
+            setSuccess(data.message);
+            await loadClubs();
+        } catch (err) {
+            setError(err.message);
+        }
+    }
+
+    return (
+        <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                    <h2 className="text-2xl font-bold tracking-tight text-slate-950">Kluby</h2>
+                    <p className="mt-1 text-sm text-slate-500">Słownik klubów wykorzystywany w bazie zawodników.</p>
+                </div>
+                {isAdmin && (
+                    <button onClick={openNew} className="flex items-center gap-2 rounded-lg bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800">
+                        <Plus size={17} /> Dodaj klub
+                    </button>
+                )}
+            </div>
+
+            {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
+            {success && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{success}</div>}
+
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                <form onSubmit={(event) => { event.preventDefault(); loadClubs(); }} className="flex flex-wrap gap-3">
+                    <div className="relative min-w-[220px] flex-1">
+                        <Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Szukaj klubu lub miejscowości..." className="w-full rounded-lg border border-slate-200 py-2.5 pl-10 pr-3 text-sm outline-none focus:border-slate-500" />
+                    </div>
+                    <select value={filter} onChange={event => setFilter(event.target.value)} className="rounded-lg border border-slate-200 px-3 py-2.5 text-sm">
+                        <option value="true">Aktywne</option>
+                        <option value="false">Nieaktywne</option>
+                    </select>
+                    <button type="submit" className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium hover:bg-slate-50">Szukaj</button>
+                </form>
+            </div>
+
+            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+                    <p className="text-sm font-semibold text-slate-800">Lista klubów</p>
+                    <span className="text-xs text-slate-500">{clubs.length} wyników</span>
+                </div>
+
+                {loading ? (
+                    <div className="p-8 text-center text-sm text-slate-500">Ładowanie klubów...</div>
+                ) : clubs.length === 0 ? (
+                    <div className="p-5"><EmptyState title="Brak klubów" description="Nie znaleziono klubów dla wybranych kryteriów." /></div>
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                                <tr>
+                                    <th className="px-5 py-3 font-semibold">Nazwa klubu</th>
+                                    <th className="px-5 py-3 font-semibold">Skrót</th>
+                                    <th className="px-5 py-3 font-semibold">Miejscowość</th>
+                                    <th className="px-5 py-3 font-semibold">Zawodnicy</th>
+                                    <th className="px-5 py-3 font-semibold">Status</th>
+                                    {isAdmin && <th className="px-5 py-3 text-right font-semibold">Akcje</th>}
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                                {clubs.map(club => (
+                                    <tr key={club.id} className="hover:bg-slate-50/70">
+                                        <td className="px-5 py-3.5 font-semibold text-slate-900">{club.name}</td>
+                                        <td className="px-5 py-3.5 text-slate-600">{club.short_name || "—"}</td>
+                                        <td className="px-5 py-3.5 text-slate-600">{club.city || "—"}</td>
+                                        <td className="px-5 py-3.5 text-slate-600">{club.athletes_count ?? 0}</td>
+                                        <td className="px-5 py-3.5">
+                                            <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${club.is_active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+                                                {club.is_active ? "Aktywny" : "Nieaktywny"}
+                                            </span>
+                                        </td>
+                                        {isAdmin && (
+                                            <td className="px-5 py-3.5">
+                                                <div className="flex justify-end gap-2">
+                                                    <button onClick={() => openEdit(club)} className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-100" title="Edytuj">
+                                                        <Pencil size={15} />
+                                                    </button>
+                                                    <button onClick={() => toggleActive(club)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100">
+                                                        {club.is_active ? "Dezaktywuj" : "Aktywuj"}
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        )}
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </div>
+
+            {modal && isAdmin && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4">
+                    <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl">
+                        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+                            <h3 className="font-bold text-slate-950">{editingId ? "Edytuj klub" : "Dodaj klub"}</h3>
+                            <button onClick={() => setModal(false)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"><X size={19} /></button>
+                        </div>
+                        <form onSubmit={submitForm} className="space-y-4 p-6">
+                            <label className="block text-sm font-medium text-slate-700">Nazwa klubu *
+                                <input required value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-slate-500" />
+                            </label>
+                            <label className="block text-sm font-medium text-slate-700">Skrót klubu
+                                <input value={form.short_name} onChange={event => setForm({ ...form, short_name: event.target.value })} className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-slate-500" />
+                            </label>
+                            <label className="block text-sm font-medium text-slate-700">ID klubu PZSS
+                                <input value={form.pzss_club_id} onChange={event => setForm({ ...form, pzss_club_id: event.target.value })} className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-slate-500" />
+                            </label>
+                            <label className="block text-sm font-medium text-slate-700">Miejscowość
+                                <input value={form.city} onChange={event => setForm({ ...form, city: event.target.value })} className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-slate-500" />
+                            </label>
+                            <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
+                                <button type="button" onClick={() => setModal(false)} className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600">Anuluj</button>
+                                <button type="submit" className="flex items-center gap-2 rounded-lg bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white"><Save size={16} /> Zapisz klub</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+function Dashboard({ user, onLogout, page, onNavigate, token }) {
     return (
         <div className="min-h-screen bg-slate-50">
-            <Sidebar user={user} />
+            <Sidebar user={user} page={page} setPage={onNavigate} onLogout={onLogout} />
 
             <div className="min-h-screen pl-64">
                 <header className="sticky top-0 z-20 flex h-[76px] items-center justify-between border-b border-slate-200 bg-white/95 px-8 backdrop-blur">
                     <div>
-                        <p className="text-xs text-slate-400">Gilza / Pulpit</p>
+                        <p className="text-xs text-slate-400">Gilza / {page}</p>
                         <h1 className="text-lg font-semibold text-slate-950">
-                            Pulpit
+                            {page}
                         </h1>
                     </div>
 
@@ -166,7 +724,8 @@ function Dashboard({ user, onLogout }) {
                     </div>
                 </header>
 
-                <main className="mx-auto max-w-[1600px] space-y-7 p-8">
+                {page === "Pulpit" ? (
+<main className="mx-auto max-w-[1600px] space-y-7 p-8">
                     <div className="flex flex-wrap items-center justify-between gap-4">
                         <div>
                             <h2 className="text-2xl font-bold tracking-tight text-slate-950">
@@ -310,6 +869,25 @@ function Dashboard({ user, onLogout }) {
                         Gilza · System obsługi zawodów strzeleckich
                     </footer>
                 </main>
+) : (page === "Zawody" || page === "Zawody" || page === "Zawody" || page === "Rejestracja" || page === "Kluby" || page === "Zawodnicy" || page === "Konkurencje") ? (
+    <main className="mx-auto max-w-[1600px] p-8">
+        <DataModule
+            page={page}
+            token={token}
+            user={user}
+            onBack={() => onNavigate("Pulpit")}
+        />
+    </main>
+) : (
+    <main className="mx-auto max-w-[1600px] p-8">
+        <div className="rounded-xl border border-slate-200 bg-white p-8">
+            <h2 className="text-xl font-semibold text-slate-900">{page}</h2>
+            <p className="mt-2 text-sm text-slate-500">
+                Ten moduł zostanie dodany w kolejnym etapie budowy Gilzy.
+            </p>
+        </div>
+    </main>
+)}
             </div>
         </div>
     );
@@ -494,7 +1072,8 @@ function PasswordChangeScreen({ user, token, onChanged, onLogout }) {
 }
 
 export default function App() {
-    const [user, setUser] = useState(null);
+        const [page, setPage] = useState("Pulpit");
+const [user, setUser] = useState(null);
     const [token, setToken] = useState(() => sessionStorage.getItem("gilza_token"));
     const [checking, setChecking] = useState(true);
     const [loading, setLoading] = useState(false);
@@ -616,10 +1195,12 @@ export default function App() {
         );
     }
 
-    return <Dashboard user={user} onLogout={handleLogout} />;
+    return <Dashboard user={user} onLogout={handleLogout} page={page} onNavigate={setPage} token={token} />;
 }
 
-createRoot(document.getElementById("app")).render(
+const root = window.__gilzaRoot || createRoot(document.getElementById("app"));
+window.__gilzaRoot = root;
+root.render(
     <TooltipProvider>
         <App />
     </TooltipProvider>

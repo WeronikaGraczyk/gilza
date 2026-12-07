@@ -68,3 +68,81 @@ Route::middleware('auth:sanctum')->group(function () {
     });
 
 });
+// KONKURENCJE
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/competitions', [\App\Http\Controllers\Api\CompetitionController::class, 'index']);
+    Route::get('/competitions/{competition}', [\App\Http\Controllers\Api\CompetitionController::class, 'show']);
+
+    Route::middleware(EnsureUserHasRole::class . ':admin')->group(function () {
+        Route::post('/competitions', [\App\Http\Controllers\Api\CompetitionController::class, 'store']);
+        Route::put('/competitions/{competition}', [\App\Http\Controllers\Api\CompetitionController::class, 'update']);
+        Route::patch('/competitions/{competition}/active', [\App\Http\Controllers\Api\CompetitionController::class, 'setActive']);
+    });
+});
+// ZAWODY
+Route::middleware([
+    'auth:sanctum',
+    EnsureUserHasRole::class . ':admin,operator',
+])->group(function () {
+    Route::get('/events', [\App\Http\Controllers\Api\EventController::class, 'index']);
+    Route::get('/events/{event}', [\App\Http\Controllers\Api\EventController::class, 'show']);
+    Route::post('/events', [\App\Http\Controllers\Api\EventController::class, 'store']);
+    Route::put('/events/{event}', [\App\Http\Controllers\Api\EventController::class, 'update']);
+
+    Route::patch('/events/{event}/active', [\App\Http\Controllers\Api\EventController::class, 'setActive']);
+    Route::patch('/events/{event}/registration', [\App\Http\Controllers\Api\EventController::class, 'setRegistrationStatus']);
+    Route::post('/events/{event}/complete', [\App\Http\Controllers\Api\EventController::class, 'complete']);
+});
+// REJESTRACJA, PLATNOSCI I ZWROTY
+Route::middleware([
+    'auth:sanctum',
+    EnsureUserHasRole::class . ':admin,operator',
+])->group(function () {
+    Route::get('/events/{event}/registrations', [
+        \App\Http\Controllers\Api\EventRegistrationController::class,
+        'index'
+    ]);
+
+    Route::post('/events/{event}/registrations', [
+        \App\Http\Controllers\Api\EventRegistrationController::class,
+        'store'
+    ]);
+
+    Route::post(
+        '/events/{event}/registrations/{registration}/starts/{start}/withdraw',
+        [
+            \App\Http\Controllers\Api\EventRegistrationController::class,
+            'withdrawStart'
+        ]
+    );
+});
+// KARTY STARTOWE I WYNIKI
+Route::middleware([
+    'auth:sanctum',
+    EnsureUserHasRole::class . ':admin,operator',
+])->group(function () {
+    Route::get('/events/{event}/scorecards', [
+        \App\Http\Controllers\Api\ScorecardController::class,
+        'index'
+    ]);
+
+    Route::get('/scorecards/{code}', [
+        \App\Http\Controllers\Api\ScorecardController::class,
+        'show'
+    ]);
+
+    Route::post('/scorecards/{code}/printed', [
+        \App\Http\Controllers\Api\ScorecardController::class,
+        'markPrinted'
+    ]);
+
+    Route::put('/scorecards/{code}/result', [
+        \App\Http\Controllers\Api\ScorecardController::class,
+        'saveStandard'
+    ]);
+
+    Route::put('/scorecards/{code}/poper-result', [
+        \App\Http\Controllers\Api\ScorecardController::class,
+        'savePoper'
+    ]);
+});
