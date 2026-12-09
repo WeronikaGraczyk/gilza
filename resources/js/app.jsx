@@ -32,6 +32,10 @@ import { createRoot } from "react-dom/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import DataModule from "@/modules";
 import ClubFeesModule from "@/club-fees";
+import RefereesModule from "@/referees";
+import DiplomasModule from "@/diplomas";
+import PaymentsModule from "@/payments";
+import SettingsModule from "@/settings";
 
 const navigation = [
     {
@@ -915,7 +919,15 @@ function Dashboard({ user, onLogout, page, onNavigate, token }) {
                         Gilza · System obsługi zawodów strzeleckich
                     </footer>
                 </main>
-) : (page === "Zawody" || page === "Zawody" || page === "Zawody" || page === "Rejestracja" || page === "Kluby" || page === "Zawodnicy" || page === "Konkurencje" || page === "Komunikaty" || page === "Dyplomy") ? (
+) : page === "Płatności" ? (
+    <main className="mx-auto max-w-[1600px] p-8">
+        <PaymentsModule token={token} />
+    </main>
+) : page === "Dyplomy" ? (
+    <main className="mx-auto max-w-[1600px] p-8">
+        <DiplomasModule token={token} />
+    </main>
+) : (page === "Zawody" || page === "Zawody" || page === "Zawody" || page === "Rejestracja" || page === "Kluby" || page === "Zawodnicy" || page === "Konkurencje" || page === "Komunikaty") ? (
     <main className="mx-auto max-w-[1600px] p-8">
         <DataModule
             page={page}
@@ -923,6 +935,14 @@ function Dashboard({ user, onLogout, page, onNavigate, token }) {
             user={user}
             onBack={() => onNavigate("Pulpit")}
         />
+    </main>
+) : page === "Sędziowie" ? (
+    <main className="mx-auto max-w-[1600px] p-8">
+        <RefereesModule token={token} user={user} />
+    </main>
+) : page === "Ustawienia" ? (
+    <main className="mx-auto max-w-[1600px] p-8">
+        <SettingsModule token={token} user={user} />
     </main>
 ) : page === "Opłaty klubowe" ? (
     <main className="mx-auto max-w-[1600px] p-8">

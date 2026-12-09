@@ -51,6 +51,9 @@ class EventRegistrationController extends Controller
 
         $freeUsed = EventStart::where('is_free', true)
             ->where('free_reason', 'Darmowy start sędziowski')
+            ->whereHas('registration', function ($query) use ($event) {
+                $query->where('event_id', $event->id);
+            })
             ->count();
 
         return response()->json([

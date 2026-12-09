@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class AdminUserController extends Controller
@@ -75,9 +76,31 @@ class AdminUserController extends Controller
             'is_active' => ['required', 'boolean'],
         ]);
 
-        $user->forceFill([
-            'is_active' => $data['is_active'],
-        ])->save();
+        $canUpdate = DB::transaction(function () use ($user, $data) {
+            if ($user->role === 'admin' && $user->is_active && !$data['is_active']) {
+                $activeAdmins = User::query()
+                    ->where('role', 'admin')
+                    ->where('is_active', true)
+                    ->lockForUpdate()
+                    ->get(['id']);
+
+                if ($activeAdmins->count() <= 1) {
+                    return false;
+                }
+            }
+
+            $user->forceFill([
+                'is_active' => $data['is_active'],
+            ])->save();
+
+            return true;
+        });
+
+        if (!$canUpdate) {
+            return response()->json([
+                'message' => 'Nie można zablokować ostatniego aktywnego administratora.'
+            ], 422);
+        }
 
         if (!$user->is_active) {
             $user->tokens()->delete();
