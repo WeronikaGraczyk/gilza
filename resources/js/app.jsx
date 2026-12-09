@@ -52,7 +52,7 @@ const navigation = [
             { label: "Wyniki", icon: Activity },
             { label: "Tarcze", icon: Target },
             { label: "Dyplomy", icon: Award },
-            { label: "Komunikaty", icon: FileText },
+            { label: "Komunikaty", icon: FileText, adminOnly: true },
         ],
     },
     {
@@ -187,6 +187,10 @@ function AthletesPage({ token }) {
     const [warnings, setWarnings] = useState([]);
     const [modal, setModal] = useState(false);
     const [editingId, setEditingId] = useState(null);
+    const [historyAthlete, setHistoryAthlete] = useState(null);
+    const [membershipHistory, setMembershipHistory] = useState([]);
+    const [historyLoading, setHistoryLoading] = useState(false);
+    const [historyError, setHistoryError] = useState("");
 
     const emptyForm = {
         first_name: "",
@@ -321,6 +325,44 @@ function AthletesPage({ token }) {
         }
     }
 
+
+    async function openMembershipHistory(athlete) {
+        setHistoryAthlete(athlete);
+        setMembershipHistory([]);
+        setHistoryError("");
+        setHistoryLoading(true);
+
+        try {
+            const data = await apiRequest(
+                `/api/athletes/${athlete.id}/memberships`,
+                token
+            );
+
+            setMembershipHistory(data.memberships || []);
+        } catch (err) {
+            setHistoryError(err.message);
+        } finally {
+            setHistoryLoading(false);
+        }
+    }
+
+    function formatHistoryDate(value) {
+        if (!value) return "—";
+
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return value;
+
+        return date.toLocaleDateString("pl-PL");
+    }
+
+    function formatHistoryMoney(value) {
+        return (
+            (Number(value || 0) / 100).toLocaleString("pl-PL", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+            }) + " zł"
+        );
+    }
     return (
         <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
@@ -416,6 +458,7 @@ function AthletesPage({ token }) {
                     </div>
                 )}
             </div>
+
 
             {modal && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/40 p-4">
@@ -872,7 +915,7 @@ function Dashboard({ user, onLogout, page, onNavigate, token }) {
                         Gilza · System obsługi zawodów strzeleckich
                     </footer>
                 </main>
-) : (page === "Zawody" || page === "Zawody" || page === "Zawody" || page === "Rejestracja" || page === "Kluby" || page === "Zawodnicy" || page === "Konkurencje") ? (
+) : (page === "Zawody" || page === "Zawody" || page === "Zawody" || page === "Rejestracja" || page === "Kluby" || page === "Zawodnicy" || page === "Konkurencje" || page === "Komunikaty" || page === "Dyplomy") ? (
     <main className="mx-auto max-w-[1600px] p-8">
         <DataModule
             page={page}

@@ -1,6 +1,9 @@
 import EventsPage from "@/events";
 import RegistrationModule from "@/registrations";
 import ResultsModule from "@/results";
+import EventDocumentsModule from "@/event-documents";
+import DiplomasModule from "@/diplomas";
+import RefereesModule from "@/referees";
 import React, { useCallback, useEffect, useState } from "react";
 import { Search, Plus, Pencil, RefreshCw, X, Users, Building2, AlertCircle } from "lucide-react";
 
@@ -1597,6 +1600,12 @@ function EventModule({ token, user }) {
 
 // Wspolny punkt wejscia do modulow
 export default function DataModule(props) {
+    if (props.page === "Dyplomy") {
+        return <DiplomasModule token={props.token} />;
+    }
+    if (props.page === "Komunikaty") {
+        return <EventDocumentsModule token={props.token} user={props.user} />;
+    }
     if (props.page === "Zawody") {
         return <EventsPage token={props.token} user={props.user} />;
     }
@@ -1609,6 +1618,11 @@ export default function DataModule(props) {
     if (props.page === "Konkurencje") {
         return <CompetitionModule token={props.token} user={props.user} />;
     }
+    if (props.page === "Sędziowie") {
+        return <RefereesModule token={props.token} user={props.user} />;
+    }
 
     return <DataModuleContent {...props} />;
 }
+
+

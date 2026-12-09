@@ -110,26 +110,36 @@ class EventController extends Controller
             'is_active' => ['required', 'boolean'],
         ]);
 
-        if ($event->status === 'completed' && $data['is_active']) {
-            throw ValidationException::withMessages([
-                'is_active' => 'Nie można ponownie aktywować zakończonych zawodów.',
-            ]);
-        }
-
         DB::transaction(function () use ($event, $data) {
+            $lockedEvents = Event::orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            $lockedEvent = $lockedEvents->firstWhere('id', $event->id);
+
+            if (!$lockedEvent) {
+                abort(404);
+            }
+
+            if ($lockedEvent->status === 'completed' && $data['is_active']) {
+                throw ValidationException::withMessages([
+                    'is_active' => 'Nie można ponownie aktywować zakończonych zawodów.',
+                ]);
+            }
+
             if ($data['is_active']) {
                 Event::where('is_active', true)
-                    ->where('id', '!=', $event->id)
+                    ->where('id', '!=', $lockedEvent->id)
                     ->update(['is_active' => false]);
 
-                $event->update([
+                $lockedEvent->update([
                     'is_active' => true,
-                    'status' => $event->status === 'draft'
+                    'status' => $lockedEvent->status === 'draft'
                         ? 'in_progress'
-                        : $event->status,
+                        : $lockedEvent->status,
                 ]);
             } else {
-                $event->update(['is_active' => false]);
+                $lockedEvent->update(['is_active' => false]);
             }
         });
 
@@ -143,19 +153,25 @@ class EventController extends Controller
 
     public function setRegistrationStatus(Request $request, Event $event)
     {
-        if ($event->status === 'completed') {
-            throw ValidationException::withMessages([
-                'registration_status' => 'Zakończone zawody nie mogą ponownie otworzyć rejestracji.',
-            ]);
-        }
-
         $data = $request->validate([
             'registration_status' => ['required', 'in:open,closed'],
         ]);
 
-        $event->update([
-            'registration_status' => $data['registration_status'],
-        ]);
+        DB::transaction(function () use ($event, $data) {
+            $lockedEvent = Event::whereKey($event->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedEvent->status === 'completed') {
+                throw ValidationException::withMessages([
+                    'registration_status' => 'Zakończone zawody nie mogą ponownie otworzyć rejestracji.',
+                ]);
+            }
+
+            $lockedEvent->update([
+                'registration_status' => $data['registration_status'],
+            ]);
+        });
 
         return response()->json([
             'message' => $data['registration_status'] === 'open'
@@ -167,14 +183,18 @@ class EventController extends Controller
 
     public function complete(Event $event)
     {
-        if ($event->status === 'completed') {
-            throw ValidationException::withMessages([
-                'event' => 'Te zawody są już zakończone.',
-            ]);
-        }
-
         DB::transaction(function () use ($event) {
-            $event->update([
+            $lockedEvent = Event::whereKey($event->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedEvent->status === 'completed') {
+                throw ValidationException::withMessages([
+                    'event' => 'Te zawody są już zakończone.',
+                ]);
+            }
+
+            $lockedEvent->update([
                 'status' => 'completed',
                 'registration_status' => 'closed',
                 'is_active' => false,

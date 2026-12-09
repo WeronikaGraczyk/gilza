@@ -66,7 +66,7 @@ class EventRegistrationController extends Controller
             'event_competition_ids' => ['required', 'array', 'min:1'],
             'event_competition_ids.*' => ['required', 'integer', 'distinct'],
             'is_referee' => ['sometimes', 'boolean'],
-            'payment_method' => ['nullable', 'in:cash,card,bank_transfer,other'],
+            
             'description' => ['nullable', 'string', 'max:1000'],
         ]);
 
@@ -139,8 +139,10 @@ class EventRegistrationController extends Controller
             if ($isReferee) {
                 DB::statement('SELECT pg_advisory_xact_lock(728194205)');
 
-                $freeUsed = EventStart::where('is_free', true)
-                    ->where('free_reason', 'Darmowy start sędziowski')
+                $freeUsed = EventStart::where('event_starts.is_free', true)
+                    ->where('event_starts.free_reason', 'Darmowy start sędziowski')
+                    ->join('event_registrations', 'event_registrations.id', '=', 'event_starts.event_registration_id')
+                    ->where('event_registrations.event_id', $event->id)
                     ->count();
 
                 $freeRemaining = max(0, self::FREE_REFEREE_STARTS - $freeUsed);
@@ -198,16 +200,11 @@ class EventRegistrationController extends Controller
             }
 
             if ($totalDue > 0) {
-                if (empty($data['payment_method'])) {
-                    throw ValidationException::withMessages([
-                        'payment_method' => 'Wybierz metodę płatności.',
-                    ]);
-                }
 
                 $payment = Payment::create([
                     'event_registration_id' => $registration->id,
                     'amount_cents' => $totalDue,
-                    'method' => $data['payment_method'],
+                    'method' => 'cash',
                     'paid_at' => now(),
                     'recorded_by' => $request->user()->id,
                     'description' => $data['description'] ?? null,
@@ -254,12 +251,14 @@ class EventRegistrationController extends Controller
             $registration,
             $start
         ) {
+            $lockedEvent = Event::whereKey($event->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
             $lockedRegistration = EventRegistration::whereKey($registration->id)
                 ->where('event_id', $event->id)
                 ->lockForUpdate()
                 ->firstOrFail();
-
-            $lockedEvent = Event::whereKey($event->id)->firstOrFail();
 
             if (
                 $lockedEvent->status === 'completed' &&
@@ -449,12 +448,14 @@ class EventRegistrationController extends Controller
             $registration,
             $data
         ) {
+            $lockedEvent = Event::whereKey($event->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
             $lockedRegistration = EventRegistration::whereKey($registration->id)
                 ->where('event_id', $event->id)
                 ->lockForUpdate()
                 ->firstOrFail();
-
-            $lockedEvent = Event::whereKey($event->id)->firstOrFail();
 
             if (
                 $lockedEvent->status === 'completed' &&
@@ -543,8 +544,10 @@ class EventRegistrationController extends Controller
         });
 
         return response()->json([
-            'message' => 'Wycofano ' . $result['withdrawn_count'] .
-                ' startów. Zwroty zostały zapisane.',
+            'message' => 'Wycofano ' . $result['withdrawn_count'] . ' startów.' .
+                ($result['refund_cents'] > 0
+                    ? ' Zwroty zostały zapisane.'
+                    : ' Nie było wpłat wymagających zwrotu.'),
             'refund_cents' => $result['refund_cents'],
             'withdrawn_count' => $result['withdrawn_count'],
             'data' => $this->getRegistration(
@@ -579,6 +582,67 @@ class EventRegistrationController extends Controller
             $query->where('event_id', $event->id);
         })->where('status', 'withdrawn')->count();
 
+        // Zestawienie finansowe według konkurencji.
+        // Wpłaty i zwroty pochodzą z rzeczywistych alokacji do startów.
+        $paidByCompetition = DB::table('payment_allocations')
+            ->join('event_starts', 'event_starts.id', '=', 'payment_allocations.event_start_id')
+            ->join('event_competitions', 'event_competitions.id', '=', 'event_starts.event_competition_id')
+            ->where('event_competitions.event_id', $event->id)
+            ->select('event_competitions.id as event_competition_id')
+            ->selectRaw('SUM(payment_allocations.amount_cents) as paid_cents')
+            ->groupBy('event_competitions.id')
+            ->get()
+            ->keyBy('event_competition_id');
+
+        $refundedByCompetition = DB::table('refund_allocations')
+            ->join('payment_allocations', 'payment_allocations.id', '=', 'refund_allocations.payment_allocation_id')
+            ->join('event_starts', 'event_starts.id', '=', 'payment_allocations.event_start_id')
+            ->join('event_competitions', 'event_competitions.id', '=', 'event_starts.event_competition_id')
+            ->where('event_competitions.event_id', $event->id)
+            ->select('event_competitions.id as event_competition_id')
+            ->selectRaw('SUM(refund_allocations.amount_cents) as refunded_cents')
+            ->groupBy('event_competitions.id')
+            ->get()
+            ->keyBy('event_competition_id');
+
+        $startsByCompetition = DB::table('event_starts')
+            ->join('event_competitions', 'event_competitions.id', '=', 'event_starts.event_competition_id')
+            ->where('event_competitions.event_id', $event->id)
+            ->select('event_competitions.id as event_competition_id')
+            ->selectRaw('COUNT(*) as starts_count')
+            ->selectRaw("SUM(CASE WHEN event_starts.status = 'active' THEN 1 ELSE 0 END) as active_starts_count")
+            ->selectRaw("SUM(CASE WHEN event_starts.status = 'withdrawn' THEN 1 ELSE 0 END) as withdrawn_starts_count")
+            ->groupBy('event_competitions.id')
+            ->get()
+            ->keyBy('event_competition_id');
+
+        $byCompetition = EventCompetition::with('competition')
+            ->where('event_id', $event->id)
+            ->get()
+            ->map(function ($competition) use (
+                $paidByCompetition,
+                $refundedByCompetition,
+                $startsByCompetition
+            ) {
+                $paid = (int) ($paidByCompetition->get($competition->id)->paid_cents ?? 0);
+                $refunded = (int) ($refundedByCompetition->get($competition->id)->refunded_cents ?? 0);
+                $starts = $startsByCompetition->get($competition->id);
+
+                return [
+                    'event_competition_id' => $competition->id,
+                    'name' => $competition->configuration_snapshot['name']
+                        ?? $competition->competition?->name
+                        ?? 'Konkurencja',
+                    'paid_cents' => $paid,
+                    'refunded_cents' => $refunded,
+                    'balance_cents' => $paid - $refunded,
+                    'starts_count' => (int) ($starts->starts_count ?? 0),
+                    'active_starts_count' => (int) ($starts->active_starts_count ?? 0),
+                    'withdrawn_starts_count' => (int) ($starts->withdrawn_starts_count ?? 0),
+                ];
+            })
+            ->sortBy('name')
+            ->values();
         $byMethod = $payments->groupBy('method')->map(function ($items, $method) {
             return [
                 'method' => $method,
@@ -597,6 +661,7 @@ class EventRegistrationController extends Controller
             'active_starts_count' => $activeStarts,
             'withdrawn_starts_count' => $withdrawnStarts,
             'by_method' => $byMethod,
+            'by_competition' => $byCompetition,
         ]);
     }
 }

@@ -45,9 +45,9 @@ Route::middleware('auth:sanctum')->group(function () {
 |--------------------------------------------------------------------------
 */
 
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', EnsureUserHasRole::class . ':admin,operator'])->group(function () {
 
-    // Kluby - odczyt dla zalogowanych
+    // Kluby - odczyt dla administratora i operatora
     Route::get('/clubs', [\App\Http\Controllers\Api\ClubController::class, 'index']);
     Route::get('/clubs/{club}', [\App\Http\Controllers\Api\ClubController::class, 'show']);
 
@@ -63,13 +63,19 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/athletes', [\App\Http\Controllers\Api\AthleteController::class, 'index']);
         Route::post('/athletes', [\App\Http\Controllers\Api\AthleteController::class, 'store']);
         Route::get('/athletes/{athlete}', [\App\Http\Controllers\Api\AthleteController::class, 'show']);
+
+        Route::get('/athletes/{athlete}/memberships', [
+            \App\Http\Controllers\Api\AthleteController::class,
+            'memberships',
+        ]);
+
         Route::put('/athletes/{athlete}', [\App\Http\Controllers\Api\AthleteController::class, 'update']);
         Route::patch('/athletes/{athlete}/active', [\App\Http\Controllers\Api\AthleteController::class, 'setActive']);
     });
 
 });
 // KONKURENCJE
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', EnsureUserHasRole::class . ':admin,operator'])->group(function () {
     Route::get('/competitions', [\App\Http\Controllers\Api\CompetitionController::class, 'index']);
     Route::get('/competitions/{competition}', [\App\Http\Controllers\Api\CompetitionController::class, 'show']);
 
@@ -197,4 +203,79 @@ Route::middleware([
         \App\Http\Controllers\Api\ClubMembershipFeeController::class,
         'storePrice'
     ]);
+});
+
+// Komunikaty zawodow - operacje administratora
+Route::middleware([
+    'auth:sanctum',
+    \App\Http\Middleware\EnsureUserHasRole::class . ':admin',
+])->group(function () {
+    Route::get('/events/{event}/document/classification', [\App\Http\Controllers\Api\EventDocumentController::class, 'classification']);
+    Route::put('/events/{event}/document/classification-order', [\App\Http\Controllers\Api\EventDocumentController::class, 'saveClassificationOrder']);
+    Route::get('/events/{event}/document/validation', [\App\Http\Controllers\Api\EventDocumentController::class, 'validation']);
+    Route::get('/events/{event}/document/settings', [\App\Http\Controllers\Api\EventDocumentController::class, 'settings']);
+    Route::put('/events/{event}/document/settings', [\App\Http\Controllers\Api\EventDocumentController::class, 'saveSettings']);
+    Route::get('/events/{event}/document/preview', [\App\Http\Controllers\Api\EventDocumentController::class, 'preview']);
+    Route::get('/events/{event}/document/versions', [\App\Http\Controllers\Api\EventDocumentController::class, 'versions']);
+    Route::post('/events/{event}/document/publish', [\App\Http\Controllers\Api\EventDocumentController::class, 'publish']);
+});
+
+
+// Dyplomy zawodów - administrator i operator
+Route::middleware([
+    'auth:sanctum',
+    \App\Http\Middleware\EnsureUserHasRole::class . ':admin,operator',
+])->group(function () {
+    Route::get('/events/{event}/diplomas', [
+        \App\Http\Controllers\Api\EventDocumentController::class,
+        'diplomaData'
+    ]);
+
+    Route::get('/events/{event}/diplomas/pdf', [
+        \App\Http\Controllers\Api\EventDocumentController::class,
+        'diplomaPdf'
+    ]);
+});
+// SĘDZIOWIE I FUNKCJE SĘDZIOWSKIE
+Route::middleware([
+    'auth:sanctum',
+    EnsureUserHasRole::class . ':admin,operator',
+])->group(function () {
+    Route::get('/referees', [\App\Http\Controllers\Api\RefereeController::class, 'referees']);
+    Route::get('/referee-functions', [\App\Http\Controllers\Api\RefereeController::class, 'functions']);
+
+    // Obsada zawodów - administrator i operator
+    Route::get('/events/{event}/referee-assignments', [
+        \App\Http\Controllers\Api\RefereeController::class,
+        'eventAssignments'
+    ]);
+
+    Route::post('/events/{event}/referee-assignments', [
+        \App\Http\Controllers\Api\RefereeController::class,
+        'storeAssignment'
+    ]);
+
+    Route::put('/events/{event}/referee-assignments/{assignment}', [
+        \App\Http\Controllers\Api\RefereeController::class,
+        'updateAssignment'
+    ]);
+
+    Route::delete('/events/{event}/referee-assignments/{assignment}', [
+        \App\Http\Controllers\Api\RefereeController::class,
+        'destroyAssignment'
+    ]);
+});
+
+// Ewidencja sędziów i słownik funkcji - tylko administrator
+Route::middleware([
+    'auth:sanctum',
+    EnsureUserHasRole::class . ':admin',
+])->group(function () {
+    Route::post('/referees', [\App\Http\Controllers\Api\RefereeController::class, 'storeReferee']);
+    Route::put('/referees/{referee}', [\App\Http\Controllers\Api\RefereeController::class, 'updateReferee']);
+    Route::patch('/referees/{referee}/active', [\App\Http\Controllers\Api\RefereeController::class, 'setRefereeActive']);
+
+    Route::post('/referee-functions', [\App\Http\Controllers\Api\RefereeController::class, 'storeFunction']);
+    Route::put('/referee-functions/{refereeFunction}', [\App\Http\Controllers\Api\RefereeController::class, 'updateFunction']);
+    Route::patch('/referee-functions/{refereeFunction}/active', [\App\Http\Controllers\Api\RefereeController::class, 'setFunctionActive']);
 });

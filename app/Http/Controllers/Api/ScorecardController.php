@@ -122,22 +122,38 @@ class ScorecardController extends Controller
             ]);
         }
 
-        $duplicate = $card->is_printed;
+        $duplicate = DB::transaction(function () use ($card, $request) {
+            $lockedCard = \App\Models\Scorecard::whereKey($card->id)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        DB::transaction(function () use ($card, $request, $duplicate) {
+            $lockedStart = \App\Models\EventStart::whereKey($lockedCard->event_start_id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedStart->status !== 'active') {
+                throw ValidationException::withMessages([
+                    'scorecard' => 'Nie można drukować karty wycofanego startu.',
+                ]);
+            }
+
+            $isDuplicate = (bool) $lockedCard->is_printed;
+
             DB::table('scorecard_prints')->insert([
-                'scorecard_id' => $card->id,
+                'scorecard_id' => $lockedCard->id,
                 'printed_by' => $request->user()->id,
-                'is_duplicate' => $duplicate,
+                'is_duplicate' => $isDuplicate,
                 'printed_at' => now(),
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
 
-            $card->update([
+            $lockedCard->update([
                 'is_printed' => true,
-                'first_printed_at' => $card->first_printed_at ?? now(),
+                'first_printed_at' => $lockedCard->first_printed_at ?? now(),
             ]);
+
+            return $isDuplicate;
         });
 
         return response()->json([
@@ -185,8 +201,18 @@ class ScorecardController extends Controller
         ]);
 
         $result = DB::transaction(function () use ($data, $start, $request) {
+            $lockedStart = EventStart::whereKey($start->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedStart->status !== 'active') {
+                throw ValidationException::withMessages([
+                    'scorecard' => 'Nie można wpisać wyniku wycofanego startu.',
+                ]);
+            }
+
             $result = Result::firstOrCreate(
-                ['event_start_id' => $start->id],
+                ['event_start_id' => $lockedStart->id],
                 []
             );
 
@@ -263,30 +289,44 @@ class ScorecardController extends Controller
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
+        $semiAutoPenalty = $data['semi_auto'] ? 3000 : 0;
+
         $penalty = ($data['miss_count'] * 10000)
             + ($data['procedure_count'] * 10000)
             + ($data['no_shoot_count'] * 5000)
             - ($data['bonus_count'] * 5000)
-            + ($data['semi_auto'] ? 3000 : 0);
+            + $semiAutoPenalty;
 
         $finalTime = max(0, $data['raw_time_ms'] + $penalty);
 
-        $result = PoperResult::updateOrCreate(
-            ['event_start_id' => $start->id],
-            [
-                'raw_time_ms' => $data['raw_time_ms'],
-                'miss_count' => $data['miss_count'],
-                'procedure_count' => $data['procedure_count'],
-                'no_shoot_count' => $data['no_shoot_count'],
-                'bonus_count' => $data['bonus_count'],
-                'semi_auto' => $data['semi_auto'],
-                'semi_auto_penalty_ms' => 3000,
-                'final_time_ms' => $finalTime,
-                'notes' => $data['notes'] ?? null,
-                'entered_by' => $request->user()->id,
-                'entered_at' => now(),
-            ]
-        );
+        $result = DB::transaction(function () use ($data, $start, $request, $semiAutoPenalty, $finalTime) {
+            $lockedStart = EventStart::whereKey($start->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedStart->status !== 'active') {
+                throw ValidationException::withMessages([
+                    'scorecard' => 'Nie można wpisać wyniku wycofanego startu.',
+                ]);
+            }
+
+            return PoperResult::updateOrCreate(
+                ['event_start_id' => $lockedStart->id],
+                [
+                    'raw_time_ms' => $data['raw_time_ms'],
+                    'miss_count' => $data['miss_count'],
+                    'procedure_count' => $data['procedure_count'],
+                    'no_shoot_count' => $data['no_shoot_count'],
+                    'bonus_count' => $data['bonus_count'],
+                    'semi_auto' => $data['semi_auto'],
+                    'semi_auto_penalty_ms' => $semiAutoPenalty,
+                    'final_time_ms' => $finalTime,
+                    'notes' => $data['notes'] ?? null,
+                    'entered_by' => $request->user()->id,
+                    'entered_at' => now(),
+                ]
+            );
+        });
 
         return response()->json([
             'message' => 'Wynik POPER został zapisany.',

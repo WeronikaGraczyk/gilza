@@ -30,23 +30,6 @@ class ClubMembershipFeeController extends Controller
         $year = (int) ($validated['year'] ?? now()->year);
         $club = $this->gilzaClub();
 
-        $athletes = Athlete::where('club_id', $club->id)
-            ->where('is_active', true)
-            ->get();
-
-        foreach ($athletes as $athlete) {
-            ClubMembership::firstOrCreate(
-                [
-                    'club_id' => $club->id,
-                    'athlete_id' => $athlete->id,
-                ],
-                [
-                    'joined_at' => null,
-                    'is_active' => true,
-                ]
-            );
-        }
-
         $types = ClubFeeType::with([
             'prices' => fn ($query) => $query->where('year', $year),
         ])

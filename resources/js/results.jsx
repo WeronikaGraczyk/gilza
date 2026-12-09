@@ -52,7 +52,7 @@ export default function ResultsModule({ token }) {
 
     const loadEvents = useCallback(async () => {
         try {
-            const response = await api("/api/events?active=true&per_page=100");
+            const response = await api("/api/events?per_page=100");
             const list = (response.data || []).filter(
                 event => event.status !== "completed"
             );

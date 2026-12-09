@@ -18,7 +18,7 @@ export default function RegistrationModule({ token, user }) {
     const [selected, setSelected] = useState([]);
     const [isReferee, setIsReferee] = useState(false);
     const [freeRefereeStartsRemaining, setFreeRefereeStartsRemaining] = useState(0);
-    const [paymentMethod, setPaymentMethod] = useState("cash");
+
     const [description, setDescription] = useState("");
 
     const [search, setSearch] = useState("");
@@ -63,12 +63,7 @@ export default function RegistrationModule({ token, user }) {
         return date.toLocaleString("pl-PL");
     };
 
-    const paymentMethodName = method => ({
-        cash: "Gotówka",
-        card: "Karta",
-        bank_transfer: "Przelew",
-        other: "Inna",
-    }[method] || method || "—");
+    const paymentMethodName = method => method === "cash" ? "Gotówka" : "Metoda spoza obecnych zasad (stary zapis)";
 
     const loadEvents = useCallback(async () => {
         try {
@@ -218,7 +213,7 @@ export default function RegistrationModule({ token, user }) {
                     athlete_id: athlete.id,
                     event_competition_ids: selected,
                     is_referee: isReferee,
-                    payment_method: total > 0 ? paymentMethod : null,
+
                     description: description || null,
                 }),
             });
@@ -516,7 +511,7 @@ export default function RegistrationModule({ token, user }) {
 
                                 <div className="mt-4">
                                     <h4 className="mb-2 text-sm font-semibold text-slate-800">
-                                        Wpłaty według metody płatności
+                                        Zestawienie zapisanych wpłat
                                     </h4>
 
                                     {(financialSummary.by_method || []).length ? (
@@ -536,6 +531,56 @@ export default function RegistrationModule({ token, user }) {
                                     ) : (
                                         <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-500">
                                             Brak zarejestrowanych wpłat.
+                                        </p>
+                                    )}
+                                </div>
+
+                                <div className="mt-6">
+                                    <h4 className="mb-3 text-sm font-semibold text-slate-800">
+                                        Rozliczenie według konkurencji
+                                    </h4>
+
+                                    {(financialSummary.by_competition || []).length > 0 ? (
+                                        <div className="overflow-x-auto rounded-lg border border-slate-200">
+                                            <table className="w-full min-w-[650px] text-sm">
+                                                <thead className="bg-slate-50 text-left text-xs text-slate-500">
+                                                    <tr>
+                                                        <th className="px-4 py-3 font-medium">Konkurencja</th>
+                                                        <th className="px-4 py-3 text-right font-medium">Starty</th>
+                                                        <th className="px-4 py-3 text-right font-medium">Wpłaty</th>
+                                                        <th className="px-4 py-3 text-right font-medium">Zwroty</th>
+                                                        <th className="px-4 py-3 text-right font-medium">Saldo</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-slate-100">
+                                                    {financialSummary.by_competition.map(item => (
+                                                        <tr key={item.event_competition_id}>
+                                                            <td className="px-4 py-3 font-medium text-slate-800">
+                                                                {item.name}
+                                                            </td>
+                                                            <td className="px-4 py-3 text-right text-slate-600">
+                                                                {item.starts_count}
+                                                                <span className="ml-1 text-xs text-slate-400">
+                                                                    ({item.active_starts_count} aktywnych)
+                                                                </span>
+                                                            </td>
+                                                            <td className="px-4 py-3 text-right text-slate-700">
+                                                                {money(item.paid_cents)}
+                                                            </td>
+                                                            <td className="px-4 py-3 text-right text-red-600">
+                                                                {money(item.refunded_cents)}
+                                                            </td>
+                                                            <td className="px-4 py-3 text-right font-semibold text-slate-900">
+                                                                {money(item.balance_cents)}
+                                                            </td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    ) : (
+                                        <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-500">
+                                            Brak konkurencji w zestawieniu.
                                         </p>
                                     )}
                                 </div>
@@ -683,22 +728,7 @@ export default function RegistrationModule({ token, user }) {
                             </div>
 
                             <div className="grid gap-4 md:grid-cols-2">
-                                <label className="space-y-1.5">
-                                    <span className="block text-sm font-medium text-slate-700">
-                                        Metoda płatności
-                                    </span>
-                                    <select
-                                        value={paymentMethod}
-                                        onChange={e => setPaymentMethod(e.target.value)}
-                                        disabled={total === 0}
-                                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm disabled:bg-slate-100"
-                                    >
-                                        <option value="cash">Gotówka</option>
-                                        <option value="card">Karta</option>
-                                        <option value="bank_transfer">Przelew</option>
-                                        <option value="other">Inna</option>
-                                    </select>
-                                </label>
+                                
 
                                 <label className="space-y-1.5">
                                     <span className="block text-sm font-medium text-slate-700">
