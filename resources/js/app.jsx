@@ -17,6 +17,7 @@ import {
     Plus,
     ChevronDown,
     Activity,
+    BarChart3,
     ArrowUpRight,
     LogOut,
     LockKeyhole,
@@ -35,7 +36,9 @@ import ClubFeesModule from "@/club-fees";
 import RefereesModule from "@/referees";
 import DiplomasModule from "@/diplomas";
 import PaymentsModule from "@/payments";
+import ReportsModule from "@/reports";
 import SettingsModule from "@/settings";
+import ClosureModule from "@/closure";
 
 const navigation = [
     {
@@ -54,6 +57,7 @@ const navigation = [
             { label: "Rejestracja", icon: ClipboardList },
             { label: "Płatności", icon: CreditCard },
             { label: "Wyniki", icon: Activity },
+            { label: "Raporty", icon: BarChart3 },
             { label: "Tarcze", icon: Target },
             { label: "Dyplomy", icon: Award },
             { label: "Komunikaty", icon: FileText, adminOnly: true },
@@ -65,6 +69,7 @@ const navigation = [
             { label: "Sędziowie", icon: UserRound },
             { label: "Ustawienia", icon: Settings },
 { label: "Opłaty klubowe", icon: Wallet, adminOnly: true },
+            { label: "Zamykanie zawodów", icon: LockKeyhole, adminOnly: true },
         ],
     },
 ];
@@ -919,6 +924,10 @@ function Dashboard({ user, onLogout, page, onNavigate, token }) {
                         Gilza · System obsługi zawodów strzeleckich
                     </footer>
                 </main>
+) : page === "Raporty" ? (
+    <main className="mx-auto max-w-[1600px] p-8">
+        <ReportsModule token={token} />
+    </main>
 ) : page === "Płatności" ? (
     <main className="mx-auto max-w-[1600px] p-8">
         <PaymentsModule token={token} />
@@ -944,7 +953,10 @@ function Dashboard({ user, onLogout, page, onNavigate, token }) {
     <main className="mx-auto max-w-[1600px] p-8">
         <SettingsModule token={token} user={user} />
     </main>
-) : page === "Opłaty klubowe" ? (
+) : page === "Zamykanie zawodów" ? (
+    <main className="mx-auto max-w-[1600px] p-8">
+        <ClosureModule token={token} user={user} />
+    </main>) : page === "Opłaty klubowe" ? (
     <main className="mx-auto max-w-[1600px] p-8">
         <ClubFeesModule token={token} user={user} />
     </main>
@@ -1275,3 +1287,4 @@ root.render(
         <App />
     </TooltipProvider>
 );
+

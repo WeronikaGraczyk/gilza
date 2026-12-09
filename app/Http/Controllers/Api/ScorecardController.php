@@ -167,6 +167,21 @@ class ScorecardController extends Controller
     public function saveStandard(Request $request, string $code)
     {
         $card = $this->loadCard($code);
+
+// Blokada zapisu wynikow po zamknieciu zawodow.
+        $event = $card->eventStart?->registration?->event;
+
+        if (!$event) {
+            return response()->json([
+                'message' => 'Nie mozna ustalic zawodow dla tej karty startowej.'
+            ], 409);
+        }
+
+        if ($event->status === 'completed') {
+            return response()->json([
+                'message' => 'Zawody zostaly zamkniete. Zapis wynikow jest zablokowany.'
+            ], 423);
+        }
         $start = $card->eventStart;
         $event = $start->registration->event;
 
@@ -261,6 +276,21 @@ class ScorecardController extends Controller
     public function savePoper(Request $request, string $code)
     {
         $card = $this->loadCard($code);
+
+// Blokada zapisu wynikow po zamknieciu zawodow.
+        $event = $card->eventStart?->registration?->event;
+
+        if (!$event) {
+            return response()->json([
+                'message' => 'Nie mozna ustalic zawodow dla tej karty startowej.'
+            ], 409);
+        }
+
+        if ($event->status === 'completed') {
+            return response()->json([
+                'message' => 'Zawody zostaly zamkniete. Zapis wynikow jest zablokowany.'
+            ], 423);
+        }
         $start = $card->eventStart;
         $event = $start->registration->event;
 

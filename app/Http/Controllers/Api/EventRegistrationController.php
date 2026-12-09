@@ -16,6 +16,7 @@ use App\Models\Payment;
 use App\Models\PaymentAllocation;
 use App\Models\Refund;
 use App\Models\RefundAllocation;
+use App\Models\EventStartTransfer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -30,7 +31,8 @@ class EventRegistrationController extends Controller
             ->with([
                 'athlete.club:id,name,short_name',
                 'starts.eventCompetition.competition',
-                'starts.paymentAllocations.refundAllocations',
+                'starts.paymentAllocations.payment',
+                'starts.paymentAllocations.refundAllocations.refund',
                 'payments.refunds.recordedBy',
             ])
             ->orderByDesc('created_at');
@@ -51,6 +53,7 @@ class EventRegistrationController extends Controller
 
         $freeUsed = EventStart::where('is_free', true)
             ->where('free_reason', 'Darmowy start sędziowski')
+            ->where('status', 'active')
             ->whereHas('registration', function ($query) use ($event) {
                 $query->where('event_id', $event->id);
             })
@@ -144,6 +147,7 @@ class EventRegistrationController extends Controller
 
                 $freeUsed = EventStart::where('event_starts.is_free', true)
                     ->where('event_starts.free_reason', 'Darmowy start sędziowski')
+                    ->where('event_starts.status', 'active')
                     ->join('event_registrations', 'event_registrations.id', '=', 'event_starts.event_registration_id')
                     ->where('event_registrations.event_id', $event->id)
                     ->count();
@@ -349,6 +353,228 @@ class EventRegistrationController extends Controller
         ]);
     }
 
+    /**
+     * Przenosi pojedynczy start do innych zawodów bez tworzenia nowej wpłaty
+     * i bez zwracania pieniędzy. Alokacje istniejącej wpłaty podążają za startem.
+     */
+    public function transferStart(
+        Request $request,
+        Event $event,
+        EventRegistration $registration,
+        EventStart $start
+    ) {
+        $data = $request->validate([
+            'target_event_id' => ['required', 'integer', 'exists:events,id'],
+            'target_event_competition_id' => ['required', 'integer', 'exists:event_competitions,id'],
+            'reason' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        if ((int) $data['target_event_id'] === (int) $event->id) {
+            throw ValidationException::withMessages([
+                'target_event_id' => 'Wybierz inne zawody niż aktualnie wyświetlane.',
+            ]);
+        }
+
+        $transfer = DB::transaction(function () use ($request, $event, $registration, $start, $data) {
+            DB::statement('SELECT pg_advisory_xact_lock(728194205)');
+
+            $eventIds = collect([$event->id, (int) $data['target_event_id']])->sort()->values();
+            $lockedEvents = Event::whereIn('id', $eventIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $sourceEvent = $lockedEvents->get($event->id);
+            $targetEvent = $lockedEvents->get((int) $data['target_event_id']);
+
+            if (!$sourceEvent || !$targetEvent) {
+                throw ValidationException::withMessages(['target_event_id' => 'Nie znaleziono zawodów.']);
+            }
+            if ($targetEvent->status === 'completed' || $targetEvent->registration_status !== 'open') {
+                throw ValidationException::withMessages([
+                    'target_event_id' => 'Rejestracja na zawody docelowe jest zamknięta.',
+                ]);
+            }
+
+            $sourceRegistration = EventRegistration::whereKey($registration->id)
+                ->where('event_id', $sourceEvent->id)
+                ->lockForUpdate()->firstOrFail();
+
+            $sourceStart = EventStart::whereKey($start->id)
+                ->where('event_registration_id', $sourceRegistration->id)
+                ->lockForUpdate()->firstOrFail();
+
+            if ($sourceStart->status !== 'active') {
+                throw ValidationException::withMessages([
+                    'start' => 'Można przenieść wyłącznie aktywny start. Start wycofany lub już przeniesiony nie może być przeniesiony ponownie.',
+                ]);
+            }
+
+            $targetCompetition = EventCompetition::with('competition')
+                ->whereKey($data['target_event_competition_id'])
+                ->where('event_id', $targetEvent->id)
+                ->lockForUpdate()->first();
+
+            if (!$targetCompetition) {
+                throw ValidationException::withMessages([
+                    'target_event_competition_id' => 'Wybrana konkurencja nie należy do zawodów docelowych.',
+                ]);
+            }
+
+            $standardResult = Result::where('event_start_id', $sourceStart->id)->first();
+            if ($standardResult) {
+                $hasSeries = method_exists($standardResult, 'series') && $standardResult->series()->exists();
+                if ($standardResult->entered_at || $standardResult->points !== null ||
+                    $standardResult->x10 !== null || $hasSeries) {
+                    throw ValidationException::withMessages([
+                        'start' => 'Nie można przenieść startu, dla którego zapisano już wynik.',
+                    ]);
+                }
+            }
+
+            $poperResult = PoperResult::where('event_start_id', $sourceStart->id)->first();
+            if ($poperResult) {
+                $attributes = $poperResult->getAttributes();
+                $hasRecordedValue = !empty($poperResult->entered_at)
+                    || ($poperResult->raw_time_ms ?? null) !== null
+                    || ($poperResult->final_time_ms ?? null) !== null
+                    || !empty($poperResult->notes)
+                    || !empty($poperResult->semi_auto)
+                    || (int) ($poperResult->semi_auto_penalty_ms ?? 0) > 0;
+
+                foreach ($attributes as $key => $value) {
+                    if (preg_match('/(miss|procedure|no_shoot|bonus)/i', $key) && (int) $value !== 0) {
+                        $hasRecordedValue = true;
+                    }
+                }
+                if ($hasRecordedValue) {
+                    throw ValidationException::withMessages([
+                        'start' => 'Nie można przenieść startu POPER, dla którego zapisano już wynik lub kary.',
+                    ]);
+                }
+            }
+
+            $allocations = PaymentAllocation::where('event_start_id', $sourceStart->id)
+                ->with('refundAllocations')->lockForUpdate()->get();
+
+            foreach ($allocations as $allocation) {
+                if ($allocation->refundAllocations->isNotEmpty()) {
+                    throw ValidationException::withMessages([
+                        'start' => 'Nie można przenieść startu, którego wpłata ma już zapisany zwrot.',
+                    ]);
+                }
+            }
+
+            if ($sourceStart->is_free &&
+                $sourceStart->free_reason === 'Darmowy start sędziowski') {
+                $freeUsed = EventStart::where('is_free', true)
+                    ->where('free_reason', 'Darmowy start sędziowski')
+                    ->where('status', 'active')
+                    ->whereHas('registration', fn ($q) => $q->where('event_id', $targetEvent->id))
+                    ->count();
+
+                if ($freeUsed >= self::FREE_REFEREE_STARTS) {
+                    throw ValidationException::withMessages([
+                        'target_event_id' => 'W zawodach docelowych wykorzystano już limit 5 darmowych startów sędziowskich.',
+                    ]);
+                }
+            }
+
+            $targetRegistration = EventRegistration::where('event_id', $targetEvent->id)
+                ->where('athlete_id', $sourceRegistration->athlete_id)
+                ->lockForUpdate()->first();
+
+            if (!$targetRegistration) {
+                $targetRegistration = EventRegistration::create([
+                    'event_id' => $targetEvent->id,
+                    'athlete_id' => $sourceRegistration->athlete_id,
+                    'first_name_snapshot' => $sourceRegistration->first_name_snapshot,
+                    'last_name_snapshot' => $sourceRegistration->last_name_snapshot,
+                    'license_number_snapshot' => $sourceRegistration->license_number_snapshot,
+                    'numeric_license_number_snapshot' => $sourceRegistration->numeric_license_number_snapshot,
+                    'club_name_snapshot' => $sourceRegistration->club_name_snapshot,
+                    'club_short_name_snapshot' => $sourceRegistration->club_short_name_snapshot,
+                    'club_id_snapshot' => $sourceRegistration->club_id_snapshot,
+                    'is_referee' => $sourceRegistration->is_referee,
+                    'status' => 'registered',
+                    'registered_by' => $request->user()->id,
+                ]);
+            } else {
+                $targetRegistration->update([
+                    'status' => 'registered',
+                    'is_referee' => $targetRegistration->is_referee || $sourceRegistration->is_referee,
+                ]);
+            }
+
+            $duplicate = EventStart::where('event_registration_id', $targetRegistration->id)
+                ->where('event_competition_id', $targetCompetition->id)->exists();
+
+            if ($duplicate) {
+                throw ValidationException::withMessages([
+                    'target_event_competition_id' => 'Zawodnik ma już zapis na tę konkurencję w zawodach docelowych.',
+                ]);
+            }
+
+            $oldScorecard = Scorecard::where('event_start_id', $sourceStart->id)->first();
+            $oldScorecardCode = $oldScorecard?->code;
+
+            $newStart = EventStart::create([
+                'event_registration_id' => $targetRegistration->id,
+                'event_competition_id' => $targetCompetition->id,
+                'price_cents' => $sourceStart->price_cents,
+                'is_free' => $sourceStart->is_free,
+                'free_reason' => $sourceStart->free_reason,
+                'status' => 'active',
+                'withdrawn_at' => null,
+            ]);
+
+            $newScorecard = Scorecard::create([
+                'event_start_id' => $newStart->id,
+                'code' => (string) Str::uuid(),
+                'is_printed' => false,
+            ]);
+
+            $targetType = $targetCompetition->configuration_snapshot['type']
+                ?? $targetCompetition->competition?->type;
+
+            if ($targetType === 'poper') {
+                PoperResult::create(['event_start_id' => $newStart->id]);
+            } else {
+                Result::create(['event_start_id' => $newStart->id]);
+            }
+
+            foreach ($allocations as $allocation) {
+                $allocation->update(['event_start_id' => $newStart->id]);
+            }
+
+            $sourceStart->update(['status' => 'transferred', 'withdrawn_at' => null]);
+
+            $sourceActiveCount = EventStart::where('event_registration_id', $sourceRegistration->id)
+                ->where('status', 'active')->count();
+            $sourceRegistration->update([
+                'status' => $sourceActiveCount === 0 ? 'transferred' : 'registered',
+            ]);
+
+            $audit = EventStartTransfer::create([
+                'old_start_id' => $sourceStart->id,
+                'new_start_id' => $newStart->id,
+                'from_registration_id' => $sourceRegistration->id,
+                'to_registration_id' => $targetRegistration->id,
+                'from_event_competition_id' => $sourceStart->event_competition_id,
+                'to_event_competition_id' => $targetCompetition->id,
+                'from_scorecard_code' => $oldScorecardCode,
+                'to_scorecard_code' => $newScorecard->code,
+                'transferred_by' => $request->user()->id,
+                'transferred_at' => now(),
+                'reason' => $data['reason'] ?? null,
+            ]);
+
+            return $audit;
+        });
+
+        return response()->json([
+            'message' => 'Start został przeniesiony. Pierwotna wpłata została przypisana do nowego startu; nie utworzono dodatkowej wpłaty ani zwrotu.',
+            'transfer_id' => $transfer->id,
+            'data' => $this->getRegistration($event, $registration->id),
+        ]);
+    }
+
     private function getRegistration(Event $event, int $id): array
     {
         $registration = EventRegistration::where('event_id', $event->id)
@@ -356,7 +582,8 @@ class EventRegistrationController extends Controller
             ->with([
                 'athlete.club',
                 'starts.eventCompetition.competition',
-                'starts.paymentAllocations.refundAllocations',
+                'starts.paymentAllocations.payment',
+                'starts.paymentAllocations.refundAllocations.refund',
                 'payments.refunds.recordedBy',
             ])
             ->firstOrFail();
@@ -368,18 +595,86 @@ class EventRegistrationController extends Controller
     {
         $paid = 0;
         $refunded = 0;
+        $paymentGroups = [];
 
         foreach ($registration->starts as $start) {
             foreach ($start->paymentAllocations as $allocation) {
-                $paid += (int) $allocation->amount_cents;
+                $amount = (int) $allocation->amount_cents;
+                $refundsForAllocation = $allocation->refundAllocations ?? collect();
+                $allocationRefunded = (int) $refundsForAllocation->sum('amount_cents');
+                $paid += $amount;
+                $refunded += $allocationRefunded;
 
-                $refunded += (int) $allocation->refundAllocations
-                    ->sum('amount_cents');
+                $payment = $allocation->payment;
+                if (!$payment) {
+                    continue;
+                }
+
+                if (!isset($paymentGroups[$payment->id])) {
+                    $paymentGroups[$payment->id] = [
+                        'id' => $payment->id,
+                        'amount_cents' => 0,
+                        'method' => $payment->method,
+                        'paid_at' => $payment->paid_at,
+                        'description' => $payment->description,
+                        'refunds' => [],
+                    ];
+                }
+
+                $paymentGroups[$payment->id]['amount_cents'] += $amount;
+
+                foreach ($refundsForAllocation as $refundAllocation) {
+                    $refund = $refundAllocation->refund;
+                    if (!$refund) {
+                        continue;
+                    }
+                    $refundId = $refund->id;
+                    if (!isset($paymentGroups[$payment->id]['refunds'][$refundId])) {
+                        $paymentGroups[$payment->id]['refunds'][$refundId] = [
+                            'id' => $refund->id,
+                            'amount_cents' => 0,
+                            'refunded_at' => $refund->refunded_at,
+                            'description' => $refund->description,
+                        ];
+                    }
+                    $paymentGroups[$payment->id]['refunds'][$refundId]['amount_cents'] +=
+                        (int) $refundAllocation->amount_cents;
+                }
             }
         }
 
-        $activeStarts = $registration->starts
-            ->where('status', 'active');
+        $activeStarts = $registration->starts->where('status', 'active');
+
+        $transfers = EventStartTransfer::with([
+            'fromEventCompetition.competition',
+            'toEventCompetition.competition',
+            'fromEventCompetition.event',
+            'toEventCompetition.event',
+            'transferredBy',
+        ])->where(function ($query) use ($registration) {
+            $query->where('from_registration_id', $registration->id)
+                ->orWhere('to_registration_id', $registration->id);
+        })->orderByDesc('transferred_at')->get()->map(function ($transfer) use ($registration) {
+            $isOutgoing = (int) $transfer->from_registration_id === (int) $registration->id;
+            $fromCompetition = $transfer->fromEventCompetition;
+            $toCompetition = $transfer->toEventCompetition;
+
+            return [
+                'id' => $transfer->id,
+                'direction' => $isOutgoing ? 'out' : 'in',
+                'from_event' => $fromCompetition?->event?->name,
+                'to_event' => $toCompetition?->event?->name,
+                'from_competition' => $fromCompetition?->configuration_snapshot['name']
+                    ?? $fromCompetition?->competition?->name ?? 'Konkurencja',
+                'to_competition' => $toCompetition?->configuration_snapshot['name']
+                    ?? $toCompetition?->competition?->name ?? 'Konkurencja',
+                'transferred_at' => $transfer->transferred_at,
+                'transferred_by' => $transfer->transferredBy?->name,
+                'reason' => $transfer->reason,
+                'from_scorecard_code' => $transfer->from_scorecard_code,
+                'to_scorecard_code' => $transfer->to_scorecard_code,
+            ];
+        })->values();
 
         return [
             'id' => $registration->id,
@@ -398,33 +693,18 @@ class EventRegistrationController extends Controller
                     'price_cents' => $start->price_cents,
                     'competition_name' =>
                         $start->eventCompetition?->configuration_snapshot['name']
-                        ?? $start->eventCompetition?->competition?->name
-                        ?? 'Konkurencja',
-                    'paid_cents' => (int) $start->paymentAllocations
-                        ->sum('amount_cents'),
-                    'refunded_cents' => (int) $start->paymentAllocations
-                        ->sum(fn ($allocation) =>
-                            $allocation->refundAllocations->sum('amount_cents')
-                        ),
+                        ?? $start->eventCompetition?->competition?->name ?? 'Konkurencja',
+                    'paid_cents' => (int) $start->paymentAllocations->sum('amount_cents'),
+                    'refunded_cents' => (int) $start->paymentAllocations->sum(
+                        fn ($allocation) => ($allocation->refundAllocations ?? collect())->sum('amount_cents')
+                    ),
                 ];
             })->values(),
-            'payments' => $registration->payments->map(function ($payment) {
-                return [
-                    'id' => $payment->id,
-                    'amount_cents' => (int) $payment->amount_cents,
-                    'method' => $payment->method,
-                    'paid_at' => $payment->paid_at,
-                    'description' => $payment->description,
-                    'refunds' => $payment->refunds->map(function ($refund) {
-                        return [
-                            'id' => $refund->id,
-                            'amount_cents' => (int) $refund->amount_cents,
-                            'refunded_at' => $refund->refunded_at,
-                            'description' => $refund->description,
-                        ];
-                    })->values(),
-                ];
+            'payments' => collect($paymentGroups)->map(function ($payment) {
+                $payment['refunds'] = collect($payment['refunds'])->values();
+                return $payment;
             })->values(),
+            'transfer_history' => $transfers,
             'paid_cents' => $paid,
             'refunded_cents' => $refunded,
             'active_starts_count' => $activeStarts->count(),
@@ -561,21 +841,27 @@ class EventRegistrationController extends Controller
     }
 
     /**
-     * Podsumowanie finansowe całych zawodów.
+     * Podsumowanie finansowe liczone według aktualnego przypisania alokacji do startów.
+     * Dzięki temu transfer startu przenosi również jego rozliczenie między zawodami.
      */
     public function financialSummary(Event $event)
     {
-        $payments = Payment::whereHas('registration', function ($query) use ($event) {
-            $query->where('event_id', $event->id);
-        })->get();
+        $allocationBase = DB::table('payment_allocations')
+            ->join('event_starts', 'event_starts.id', '=', 'payment_allocations.event_start_id')
+            ->join('event_competitions', 'event_competitions.id', '=', 'event_starts.event_competition_id')
+            ->where('event_competitions.event_id', $event->id);
 
-        $refunds = Refund::whereIn(
-            'payment_id',
-            $payments->pluck('id')
-        )->get();
+        $paidTotal = (int) (clone $allocationBase)->sum('payment_allocations.amount_cents');
 
-        $paidTotal = (int) $payments->sum('amount_cents');
-        $refundedTotal = (int) $refunds->sum('amount_cents');
+        $refundBase = DB::table('refund_allocations')
+            ->join('payment_allocations', 'payment_allocations.id', '=', 'refund_allocations.payment_allocation_id')
+            ->join('event_starts', 'event_starts.id', '=', 'payment_allocations.event_start_id')
+            ->join('event_competitions', 'event_competitions.id', '=', 'event_starts.event_competition_id')
+            ->where('event_competitions.event_id', $event->id);
+
+        $refundedTotal = (int) (clone $refundBase)->sum('refund_allocations.amount_cents');
+        $paymentsCount = (int) (clone $allocationBase)->distinct()->count('payment_allocations.payment_id');
+        $refundsCount = (int) (clone $refundBase)->distinct()->count('refund_allocations.refund_id');
 
         $activeStarts = EventStart::whereHas('registration', function ($query) use ($event) {
             $query->where('event_id', $event->id);
@@ -585,8 +871,10 @@ class EventRegistrationController extends Controller
             $query->where('event_id', $event->id);
         })->where('status', 'withdrawn')->count();
 
-        // Zestawienie finansowe według konkurencji.
-        // Wpłaty i zwroty pochodzą z rzeczywistych alokacji do startów.
+        $transferredStarts = EventStart::whereHas('registration', function ($query) use ($event) {
+            $query->where('event_id', $event->id);
+        })->where('status', 'transferred')->count();
+
         $paidByCompetition = DB::table('payment_allocations')
             ->join('event_starts', 'event_starts.id', '=', 'payment_allocations.event_start_id')
             ->join('event_competitions', 'event_competitions.id', '=', 'event_starts.event_competition_id')
@@ -594,8 +882,7 @@ class EventRegistrationController extends Controller
             ->select('event_competitions.id as event_competition_id')
             ->selectRaw('SUM(payment_allocations.amount_cents) as paid_cents')
             ->groupBy('event_competitions.id')
-            ->get()
-            ->keyBy('event_competition_id');
+            ->get()->keyBy('event_competition_id');
 
         $refundedByCompetition = DB::table('refund_allocations')
             ->join('payment_allocations', 'payment_allocations.id', '=', 'refund_allocations.payment_allocation_id')
@@ -605,8 +892,7 @@ class EventRegistrationController extends Controller
             ->select('event_competitions.id as event_competition_id')
             ->selectRaw('SUM(refund_allocations.amount_cents) as refunded_cents')
             ->groupBy('event_competitions.id')
-            ->get()
-            ->keyBy('event_competition_id');
+            ->get()->keyBy('event_competition_id');
 
         $startsByCompetition = DB::table('event_starts')
             ->join('event_competitions', 'event_competitions.id', '=', 'event_starts.event_competition_id')
@@ -615,18 +901,14 @@ class EventRegistrationController extends Controller
             ->selectRaw('COUNT(*) as starts_count')
             ->selectRaw("SUM(CASE WHEN event_starts.status = 'active' THEN 1 ELSE 0 END) as active_starts_count")
             ->selectRaw("SUM(CASE WHEN event_starts.status = 'withdrawn' THEN 1 ELSE 0 END) as withdrawn_starts_count")
+            ->selectRaw("SUM(CASE WHEN event_starts.status = 'transferred' THEN 1 ELSE 0 END) as transferred_starts_count")
             ->groupBy('event_competitions.id')
-            ->get()
-            ->keyBy('event_competition_id');
+            ->get()->keyBy('event_competition_id');
 
         $byCompetition = EventCompetition::with('competition')
             ->where('event_id', $event->id)
             ->get()
-            ->map(function ($competition) use (
-                $paidByCompetition,
-                $refundedByCompetition,
-                $startsByCompetition
-            ) {
+            ->map(function ($competition) use ($paidByCompetition, $refundedByCompetition, $startsByCompetition) {
                 $paid = (int) ($paidByCompetition->get($competition->id)->paid_cents ?? 0);
                 $refunded = (int) ($refundedByCompetition->get($competition->id)->refunded_cents ?? 0);
                 $starts = $startsByCompetition->get($competition->id);
@@ -634,35 +916,38 @@ class EventRegistrationController extends Controller
                 return [
                     'event_competition_id' => $competition->id,
                     'name' => $competition->configuration_snapshot['name']
-                        ?? $competition->competition?->name
-                        ?? 'Konkurencja',
+                        ?? $competition->competition?->name ?? 'Konkurencja',
                     'paid_cents' => $paid,
                     'refunded_cents' => $refunded,
                     'balance_cents' => $paid - $refunded,
                     'starts_count' => (int) ($starts->starts_count ?? 0),
                     'active_starts_count' => (int) ($starts->active_starts_count ?? 0),
                     'withdrawn_starts_count' => (int) ($starts->withdrawn_starts_count ?? 0),
+                    'transferred_starts_count' => (int) ($starts->transferred_starts_count ?? 0),
                 ];
-            })
-            ->sortBy('name')
-            ->values();
-        $byMethod = $payments->groupBy('method')->map(function ($items, $method) {
-            return [
-                'method' => $method,
-                'count' => $items->count(),
-                'amount_cents' => (int) $items->sum('amount_cents'),
-            ];
-        })->values();
+            })->sortBy('name')->values();
+
+        $byMethod = DB::table('payment_allocations')
+            ->join('payments', 'payments.id', '=', 'payment_allocations.payment_id')
+            ->join('event_starts', 'event_starts.id', '=', 'payment_allocations.event_start_id')
+            ->join('event_competitions', 'event_competitions.id', '=', 'event_starts.event_competition_id')
+            ->where('event_competitions.event_id', $event->id)
+            ->groupBy('payments.method')
+            ->select('payments.method')
+            ->selectRaw('COUNT(DISTINCT payments.id) as count')
+            ->selectRaw('SUM(payment_allocations.amount_cents) as amount_cents')
+            ->get();
 
         return response()->json([
             'event_id' => $event->id,
             'payments_total_cents' => $paidTotal,
             'refunds_total_cents' => $refundedTotal,
             'balance_cents' => $paidTotal - $refundedTotal,
-            'payments_count' => $payments->count(),
-            'refunds_count' => $refunds->count(),
+            'payments_count' => $paymentsCount,
+            'refunds_count' => $refundsCount,
             'active_starts_count' => $activeStarts,
             'withdrawn_starts_count' => $withdrawnStarts,
+            'transferred_starts_count' => $transferredStarts,
             'by_method' => $byMethod,
             'by_competition' => $byCompetition,
         ]);

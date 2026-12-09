@@ -97,7 +97,10 @@ Route::middleware([
 
     Route::patch('/events/{event}/active', [\App\Http\Controllers\Api\EventController::class, 'setActive']);
     Route::patch('/events/{event}/registration', [\App\Http\Controllers\Api\EventController::class, 'setRegistrationStatus']);
-    Route::post('/events/{event}/complete', [\App\Http\Controllers\Api\EventController::class, 'complete']);
+    // Zamykanie zawodow i historia operacji
+    Route::get('/events/{event}/closure-check', [\App\Http\Controllers\Api\EventClosureController::class, 'check']);
+    Route::post('/events/{event}/complete', [\App\Http\Controllers\Api\EventClosureController::class, 'complete']);
+    Route::post('/events/{event}/reopen', [\App\Http\Controllers\Api\EventClosureController::class, 'reopen']);
 });
 // REJESTRACJA, PLATNOSCI I ZWROTY
 Route::middleware([
@@ -119,6 +122,14 @@ Route::middleware([
         [
             \App\Http\Controllers\Api\EventRegistrationController::class,
             'withdrawStart'
+        ]
+    );
+
+    Route::post(
+        '/events/{event}/registrations/{registration}/starts/{start}/transfer',
+        [
+            \App\Http\Controllers\Api\EventRegistrationController::class,
+            'transferStart'
         ]
     );
 
@@ -279,3 +290,36 @@ Route::middleware([
     Route::put('/referee-functions/{refereeFunction}', [\App\Http\Controllers\Api\RefereeController::class, 'updateFunction']);
     Route::patch('/referee-functions/{refereeFunction}/active', [\App\Http\Controllers\Api\RefereeController::class, 'setFunctionActive']);
 });
+
+// RAPORTY I STATYSTYKI - administrator i operator
+Route::middleware([
+    'auth:sanctum',
+    EnsureUserHasRole::class . ':admin,operator',
+])->prefix('reports')->group(function () {
+    Route::get('/', [
+        \App\Http\Controllers\Api\ReportController::class,
+        'index'
+    ]);
+
+    Route::get('/export/csv', [
+        \App\Http\Controllers\Api\ReportController::class,
+        'exportCsv'
+    ]);
+
+    Route::get('/export/pdf', [
+        \App\Http\Controllers\Api\ReportController::class,
+        'exportPdf'
+    ]);
+});
+
+// PUBLICZNA TABLICA WYNIKÓW LIVE - BEZ LOGOWANIA
+Route::get('/live/events', [
+    \App\Http\Controllers\Api\LiveResultsController::class,
+    'events'
+]);
+
+Route::get('/live/events/{event}', [
+    \App\Http\Controllers\Api\LiveResultsController::class,
+    'show'
+]);
+

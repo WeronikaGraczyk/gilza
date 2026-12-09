@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
     Search, RefreshCw, UserPlus, CreditCard, X, AlertCircle,
     CheckCircle2, RotateCcw, ClipboardList, Wallet, ChevronDown,
-    ChevronUp, History, Banknote, CheckSquare, Square
+    ChevronUp, History, Banknote, CheckSquare, Square, ArrowRightLeft
 } from "lucide-react";
 
 export default function RegistrationModule({ token, user }) {
@@ -20,6 +20,13 @@ export default function RegistrationModule({ token, user }) {
     const [freeRefereeStartsRemaining, setFreeRefereeStartsRemaining] = useState(0);
 
     const [description, setDescription] = useState("");
+
+    const [transferDialog, setTransferDialog] = useState(null);
+    const [transferTargetEventId, setTransferTargetEventId] = useState("");
+    const [transferTargetCompetitionId, setTransferTargetCompetitionId] = useState("");
+    const [transferTargetCompetitions, setTransferTargetCompetitions] = useState([]);
+    const [transferReason, setTransferReason] = useState("");
+    const [transferSaving, setTransferSaving] = useState(false);
 
     const [search, setSearch] = useState("");
     const [selectedStarts, setSelectedStarts] = useState({});
@@ -356,6 +363,85 @@ export default function RegistrationModule({ token, user }) {
             await loadRegistrations();
         } catch (err) {
             setError(err.message);
+        }
+    }
+
+    async function openTransfer(registration, start) {
+        const available = events.filter(item => String(item.id) !== String(eventId));
+        if (!available.length) {
+            setError("Nie ma innych zawodów z otwartą rejestracją, do których można przenieść start.");
+            return;
+        }
+
+        const targetId = String(available[0].id);
+        setTransferDialog({ registration, start });
+        setTransferTargetEventId(targetId);
+        setTransferTargetCompetitionId("");
+        setTransferReason("");
+        setTransferTargetCompetitions([]);
+
+        try {
+            const details = await api(`/api/events/${targetId}`);
+            const items = details.event_competitions || [];
+            setTransferTargetCompetitions(items);
+            if (items.length) setTransferTargetCompetitionId(String(items[0].id));
+        } catch (err) {
+            setError(err.message);
+        }
+    }
+
+    async function changeTransferTargetEvent(targetId) {
+        setTransferTargetEventId(targetId);
+        setTransferTargetCompetitionId("");
+        setTransferTargetCompetitions([]);
+        if (!targetId) return;
+
+        try {
+            const details = await api(`/api/events/${targetId}`);
+            const items = details.event_competitions || [];
+            setTransferTargetCompetitions(items);
+            if (items.length) setTransferTargetCompetitionId(String(items[0].id));
+        } catch (err) {
+            setError(err.message);
+        }
+    }
+
+    async function submitTransfer(e) {
+        e.preventDefault();
+        if (!transferDialog || !transferTargetEventId || !transferTargetCompetitionId) {
+            setError("Wybierz zawody docelowe i konkurencję.");
+            return;
+        }
+
+        const { registration, start } = transferDialog;
+        const confirmed = window.confirm(
+            `Przenieść start „${start.competition_name}” zawodnika ${registration.first_name} ${registration.last_name}?\\n\\n` +
+            "Start w obecnych zawodach zostanie oznaczony jako przeniesiony. Wpłata zostanie przypisana do nowego startu bez zwrotu i bez ponownego pobierania pieniędzy."
+        );
+        if (!confirmed) return;
+
+        setTransferSaving(true);
+        setError("");
+        setMessage("");
+        try {
+            const result = await api(
+                `/api/events/${eventId}/registrations/${registration.id}/starts/${start.id}/transfer`,
+                {
+                    method: "POST",
+                    body: JSON.stringify({
+                        target_event_id: Number(transferTargetEventId),
+                        target_event_competition_id: Number(transferTargetCompetitionId),
+                        reason: transferReason || null,
+                    }),
+                }
+            );
+            setMessage(result.message || "Start został przeniesiony.");
+            setTransferDialog(null);
+            await loadRegistrations();
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setTransferSaving(false);
         }
     }
 
@@ -895,9 +981,11 @@ export default function RegistrationModule({ token, user }) {
                                                                 <p className="mt-1 text-xs text-slate-500">
                                                                     {start.status === "withdrawn"
                                                                         ? "Wycofany"
-                                                                        : start.is_free
-                                                                            ? "Darmowy start sędziowski"
-                                                                            : "Aktywny"}
+                                                                        : start.status === "transferred"
+                                                                            ? "Przeniesiony"
+                                                                            : start.is_free
+                                                                                ? "Darmowy start sędziowski"
+                                                                                : "Aktywny"}
                                                                     {" · "}
                                                                     Cena: {money(start.price_cents)}
                                                                     {" · "}
@@ -909,13 +997,24 @@ export default function RegistrationModule({ token, user }) {
                                                         </div>
 
                                                         {start.status === "active" && (
-                                                            <button
-                                                                onClick={() => withdrawStart(registration, start)}
-                                                                className="flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50"
-                                                            >
-                                                                <RotateCcw size={14} />
-                                                                Wycofaj i zwróć
-                                                            </button>
+                                                            <div className="flex flex-wrap gap-2">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => openTransfer(registration, start)}
+                                                                    className="flex items-center gap-1.5 rounded-lg border border-blue-200 px-3 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50"
+                                                                >
+                                                                    <ArrowRightLeft size={14} />
+                                                                    Przenieś start
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => withdrawStart(registration, start)}
+                                                                    className="flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50"
+                                                                >
+                                                                    <RotateCcw size={14} />
+                                                                    Wycofaj i zwróć
+                                                                </button>
+                                                            </div>
                                                         )}
 
                                                         {start.status === "withdrawn" && (
@@ -934,7 +1033,7 @@ export default function RegistrationModule({ token, user }) {
                                                     className="flex items-center gap-2 text-sm font-medium text-slate-700 hover:text-slate-950"
                                                 >
                                                     <History size={16} />
-                                                    Historia wpłat i zwrotów ({payments.length} wpłat)
+                                                    Historia wpłat, zwrotów i przeniesień ({payments.length} wpłat)
                                                     {expandedHistory[registration.id]
                                                         ? <ChevronUp size={16} />
                                                         : <ChevronDown size={16} />}
@@ -990,6 +1089,27 @@ export default function RegistrationModule({ token, user }) {
                                                                 )}
                                                             </div>
                                                         ))}
+                                                        {(registration.transfer_history || []).length > 0 && (
+                                                            <div className="space-y-2 border-t border-slate-100 pt-3">
+                                                                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Historia przeniesień</p>
+                                                                {registration.transfer_history.map(transfer => (
+                                                                    <div key={transfer.id} className="rounded-lg border border-blue-100 bg-blue-50/50 p-3">
+                                                                        <p className="text-sm font-semibold text-slate-800">
+                                                                            {transfer.direction === "out" ? "Przeniesiono poza te zawody" : "Przeniesiono do tych zawodów"}
+                                                                        </p>
+                                                                        <p className="mt-1 text-xs text-slate-600">
+                                                                            {transfer.from_event || "Zawody źródłowe"}: {transfer.from_competition}
+                                                                            {" → "}
+                                                                            {transfer.to_event || "Zawody docelowe"}: {transfer.to_competition}
+                                                                        </p>
+                                                                        <p className="mt-1 text-xs text-slate-500">
+                                                                            {dateTime(transfer.transferred_at)} · {transfer.transferred_by || "Użytkownik"}
+                                                                        </p>
+                                                                        {transfer.reason && <p className="mt-1 text-xs text-slate-500">{transfer.reason}</p>}
+                                                                    </div>
+                                                                ))}
+                                                            </div>
+                                                        )}
                                                     </div>
                                                 )}
                                             </div>
@@ -1000,6 +1120,89 @@ export default function RegistrationModule({ token, user }) {
                         )}
                     </section>
                 </>
+            )}
+
+            {transferDialog && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+                    <form onSubmit={submitTransfer} className="w-full max-w-xl space-y-4 rounded-2xl bg-white p-6 shadow-2xl">
+                        <div className="flex items-start justify-between gap-3">
+                            <div>
+                                <h3 className="text-lg font-bold text-slate-950">Przenieś start do innych zawodów</h3>
+                                <p className="mt-1 text-sm text-slate-500">
+                                    {transferDialog.registration.first_name} {transferDialog.registration.last_name} · {transferDialog.start.competition_name}
+                                </p>
+                            </div>
+                            <button type="button" onClick={() => setTransferDialog(null)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">
+                                <X size={18} />
+                            </button>
+                        </div>
+
+                        <div>
+                            <label className="mb-1.5 block text-sm font-medium text-slate-700">Zawody docelowe</label>
+                            <select
+                                value={transferTargetEventId}
+                                onChange={e => changeTransferTargetEvent(e.target.value)}
+                                className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm"
+                                required
+                            >
+                                <option value="">Wybierz zawody</option>
+                                {events.filter(item => String(item.id) !== String(eventId)).map(item => (
+                                    <option key={item.id} value={item.id}>{item.name} — {item.location}</option>
+                                ))}
+                            </select>
+                        </div>
+
+                        <div>
+                            <label className="mb-1.5 block text-sm font-medium text-slate-700">Konkurencja docelowa</label>
+                            <select
+                                value={transferTargetCompetitionId}
+                                onChange={e => setTransferTargetCompetitionId(e.target.value)}
+                                className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm"
+                                required
+                                disabled={!transferTargetCompetitions.length}
+                            >
+                                <option value="">Wybierz konkurencję</option>
+                                {transferTargetCompetitions.map(item => (
+                                    <option key={item.id} value={item.id}>
+                                        {item.configuration_snapshot?.name || item.competition?.name || "Konkurencja"}
+                                    </option>
+                                ))}
+                            </select>
+                            {!transferTargetCompetitions.length && transferTargetEventId && (
+                                <p className="mt-1 text-xs text-amber-700">Zawody docelowe nie mają dostępnych konkurencji.</p>
+                            )}
+                        </div>
+
+                        <div>
+                            <label className="mb-1.5 block text-sm font-medium text-slate-700">Powód przeniesienia (opcjonalnie)</label>
+                            <textarea
+                                value={transferReason}
+                                onChange={e => setTransferReason(e.target.value)}
+                                maxLength={1000}
+                                rows={2}
+                                className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm"
+                            />
+                        </div>
+
+                        <div className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
+                            Start w zawodach źródłowych zostanie oznaczony jako przeniesiony. Dotychczasowa wpłata zostanie przypisana do nowego startu. System nie utworzy dodatkowej wpłaty ani zwrotu. Nowa karta otrzyma nowy kod QR.
+                        </div>
+
+                        <div className="flex justify-end gap-2">
+                            <button type="button" onClick={() => setTransferDialog(null)} className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600">
+                                Anuluj
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={transferSaving || !transferTargetEventId || !transferTargetCompetitionId}
+                                className="flex items-center gap-2 rounded-lg bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40"
+                            >
+                                <ArrowRightLeft size={16} />
+                                {transferSaving ? "Przenoszenie..." : "Potwierdź przeniesienie"}
+                            </button>
+                        </div>
+                    </form>
+                </div>
             )}
         </div>
     );
