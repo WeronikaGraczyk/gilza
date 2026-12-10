@@ -200,7 +200,7 @@ class EventDocumentController extends Controller
             ->all();
 
         $competitions = collect($data['competitions'])
-            ->map(function ($competition) {
+            ->map(function ($competition) use ($unresolvedStartIds) {
                 $rows = collect($competition['rows'])
                     ->filter(fn ($row) => $row['place'] !== null && !in_array((int) $row['start_id'], $unresolvedStartIds, true))
                     ->map(fn ($row) => [

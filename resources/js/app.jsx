@@ -58,7 +58,7 @@ const navigation = [
             { label: "Płatności", icon: CreditCard },
             { label: "Wyniki", icon: Activity },
             { label: "Raporty", icon: BarChart3 },
-            { label: "Tarcze", icon: Target },
+
             { label: "Dyplomy", icon: Award },
             { label: "Komunikaty", icon: FileText, adminOnly: true },
         ],
@@ -895,6 +895,7 @@ function Dashboard({ user, onLogout, page, onNavigate, token }) {
                                 ].map(([label, Icon]) => (
                                     <button
                                         key={label}
+                                        onClick={() => onNavigate(label)}
                                         className="flex items-center gap-3 rounded-lg border border-slate-200 p-3 text-left text-sm font-medium text-slate-700 transition hover:border-slate-400 hover:bg-slate-50"
                                     >
                                         <Icon size={18} className="text-slate-500" />
@@ -936,7 +937,7 @@ function Dashboard({ user, onLogout, page, onNavigate, token }) {
     <main className="mx-auto max-w-[1600px] p-8">
         <DiplomasModule token={token} />
     </main>
-) : (page === "Zawody" || page === "Zawody" || page === "Zawody" || page === "Rejestracja" || page === "Kluby" || page === "Zawodnicy" || page === "Konkurencje" || page === "Komunikaty") ? (
+) : (page === "Zawody" || page === "Rejestracja" || page === "Kluby" || page === "Zawodnicy" || page === "Konkurencje" || page === "Komunikaty") ? (
     <main className="mx-auto max-w-[1600px] p-8">
         <DataModule
             page={page}

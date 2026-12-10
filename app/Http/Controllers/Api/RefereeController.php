@@ -48,7 +48,7 @@ class RefereeController extends Controller
             'is_active' => ['sometimes', 'boolean'],
         ]);
 
-        $validated['class'] = $validated['class'] ?: 'none';
+        $validated['class'] = $validated['class'] ?? 'none';
         $validated['is_active'] = $validated['is_active'] ?? true;
 
         $referee = Referee::create($validated);
@@ -68,7 +68,7 @@ class RefereeController extends Controller
             'is_active' => ['sometimes', 'boolean'],
         ]);
 
-        $validated['class'] = $validated['class'] ?: 'none';
+        $validated['class'] = $validated['class'] ?? 'none';
 
         $referee->update($validated);
 
@@ -260,3 +260,4 @@ class RefereeController extends Controller
         ]);
     }
 }
+

@@ -143,37 +143,47 @@ class LiveResultsController extends Controller
             $previousKey = null;
             $previousPlace = 0;
 
-            foreach ($classified as $index => $item) {
-                if ($type === 'poper') {
-                    $key = (string) $item['final_time_ms'];
-                } else {
-                    $key = $item['points'] . ':' . $item['x10'];
+            // Zapisujemy miejsce bezpośrednio w elementach kolekcji.
+            $classified = $classified->values()->map(
+                function ($item, $index) use (
+                    &$previousKey,
+                    &$previousPlace,
+                    $type,
+                    $bestTime
+                ) {
+                    if ($type === 'poper') {
+                        $key = (string) $item['final_time_ms'];
+                    } else {
+                        $key = $item['points'] . ':' . $item['x10'];
+                    }
+
+                    if ($index === 0 || $key !== $previousKey) {
+                        $previousPlace = $index + 1;
+                        $previousKey = $key;
+                    }
+
+                    $item['place'] = $previousPlace;
+
+                    if ($type === 'poper' && $bestTime > 0) {
+                        $item['percentage'] = round(
+                            ($bestTime / max(1, $item['final_time_ms'])) * 100,
+                            2
+                        );
+                    }
+
+                    return $item;
                 }
+            );
 
-                if ($index === 0 || $key !== $previousKey) {
-                    $previousPlace = $index + 1;
-                    $previousKey = $key;
-                }
-
-                $item['place'] = $previousPlace;
-
-                if ($type === 'poper' && $bestTime > 0) {
-                    $item['percentage'] = round(
-                        ($bestTime / max(1, $item['final_time_ms'])) * 100,
-                        2
-                    );
-                }
-            }
-
-            $rankedById = $classified->keyBy('id');
-
-            $starts = $starts->map(function ($start) use ($rankedById) {
-                if (isset($rankedById[$start['id']])) {
-                    return $rankedById[$start['id']];
-                }
-
-                return $start;
+            // Zawodnicy z wynikami są na początku w kolejności klasyfikacji.
+            // Starty bez wyniku pozostają na końcu listy.
+            $withoutResult = $starts->filter(function ($start) {
+                return !$start['has_result'];
             });
+
+            $starts = $classified
+                ->concat($withoutResult)
+                ->values();
 
             return [
                 'id' => $eventCompetition->id,

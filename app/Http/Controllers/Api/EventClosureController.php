@@ -156,6 +156,15 @@ class EventClosureController extends Controller
                 ]);
             }
 
+            // Ponowna kontrola po zablokowaniu zawodów.
+            $missing = $this->checkResults($lockedEvent);
+
+            if (count($missing) > 0) {
+                throw ValidationException::withMessages([
+                    'results' => 'Nie można zamknąć zawodów. Są aktywne starty bez wyników.',
+                ]);
+            }
+
             $lockedEvent->status = 'completed';
             $lockedEvent->registration_status = 'closed';
             $lockedEvent->is_active = false;

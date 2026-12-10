@@ -215,7 +215,17 @@ class ScorecardController extends Controller
             'x10' => ['nullable', 'integer', 'min:0'],
         ]);
 
-        $result = DB::transaction(function () use ($data, $start, $request) {
+        $result = DB::transaction(function () use ($data, $start, $request, $event) {
+            $lockedEvent = Event::whereKey($event->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedEvent->status === 'completed') {
+                throw ValidationException::withMessages([
+                    'event' => 'Zawody zostały zamknięte. Zapis wyników jest zablokowany.',
+                ]);
+            }
+
             $lockedStart = EventStart::whereKey($start->id)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -329,7 +339,17 @@ class ScorecardController extends Controller
 
         $finalTime = max(0, $data['raw_time_ms'] + $penalty);
 
-        $result = DB::transaction(function () use ($data, $start, $request, $semiAutoPenalty, $finalTime) {
+        $result = DB::transaction(function () use ($data, $start, $request, $semiAutoPenalty, $finalTime, $event) {
+            $lockedEvent = Event::whereKey($event->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedEvent->status === 'completed') {
+                throw ValidationException::withMessages([
+                    'event' => 'Zawody zostały zamknięte. Zapis wyników jest zablokowany.',
+                ]);
+            }
+
             $lockedStart = EventStart::whereKey($start->id)
                 ->lockForUpdate()
                 ->firstOrFail();
