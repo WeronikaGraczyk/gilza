@@ -10,11 +10,14 @@ import {
     AlertCircle,
     CheckCircle2,
     Download,
+    Radio,
+    ArrowLeft,
 } from "lucide-react";
 
 export default function EventDocumentsModule({ token }) {
     const [events, setEvents] = useState([]);
     const [eventId, setEventId] = useState("");
+    const [showEventList, setShowEventList] = useState(true);
     const [versions, setVersions] = useState([]);
     const [validation, setValidation] = useState(null);
     const [classificationGroups, setClassificationGroups] = useState([]);
@@ -71,12 +74,18 @@ export default function EventDocumentsModule({ token }) {
 
         try {
             const data = await request("/api/events");
-            const list = Array.isArray(data) ? data : (data.events || []);
-            setEvents(list);
+            const list = Array.isArray(data)
+                ? data
+                : Array.isArray(data?.data)
+                    ? data.data
+                    : Array.isArray(data?.events)
+                        ? data.events
+                        : Array.isArray(data?.events?.data)
+                            ? data.events.data
+                            : [];
+            setEvents(list.filter(event => event.status === "completed"));
 
-            if (!eventId && list.length) {
-                setEventId(String(list[0].id));
-            }
+
         } catch (err) {
             setError(err.message);
         } finally {
@@ -287,17 +296,28 @@ export default function EventDocumentsModule({ token }) {
                     </p>
                 </div>
 
-                <button
-                    onClick={() => {
-                        loadEvents();
-                        if (eventId) loadEventData(eventId);
-                    }}
-                    disabled={loading || busy}
-                    className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                >
-                    <RefreshCw size={16} />
-                    Odśwież
-                </button>
+                <div className="flex flex-wrap gap-2">
+                    <a
+                        href="/live"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center gap-2 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
+                    >
+                        <Radio size={16} />
+                        Wyniki LIVE
+                    </a>
+                    <button
+                        onClick={() => {
+                            loadEvents();
+                            if (eventId) loadEventData(eventId);
+                        }}
+                        disabled={loading || busy}
+                        className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                    >
+                        <RefreshCw size={16} />
+                        Odśwież
+                    </button>
+                </div>
             </div>
 
             {error && (
@@ -314,26 +334,98 @@ export default function EventDocumentsModule({ token }) {
                 </div>
             )}
 
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                <label className="mb-2 block text-sm font-semibold text-slate-800">
-                    Wybierz zawody
-                </label>
+            {showEventList ? (
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                    <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <h2 className="text-lg font-semibold text-slate-950">
+                                Zakończone zawody
+                            </h2>
+                            <p className="mt-1 text-sm text-slate-500">
+                                Wybierz zawody, dla których chcesz przygotować lub otworzyć komunikat.
+                            </p>
+                        </div>
+                        <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+                            {events.length} {events.length === 1 ? "zawody" : "zawodów"}
+                        </span>
+                    </div>
 
-                <select
-                    value={eventId}
-                    onChange={event => setEventId(event.target.value)}
-                    disabled={loading}
-                    className="w-full max-w-2xl rounded-lg border border-slate-300 bg-white px-3 py-3 text-sm outline-none focus:border-slate-700"
-                >
-                    <option value="">Wybierz zawody...</option>
-                    {events.map(event => (
-                        <option key={event.id} value={event.id}>
-                            {event.name} — {event.location} — {event.status === "completed" ? "Zakończone" : "W trakcie"}
-                        </option>
-                    ))}
-                </select>
+                    {loading ? (
+                        <p className="py-8 text-center text-sm text-slate-500">
+                            Ładowanie zakończonych zawodów...
+                        </p>
+                    ) : events.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center">
+                            <FileText size={30} className="mx-auto text-slate-300" />
+                            <p className="mt-3 text-sm font-semibold text-slate-700">
+                                Nie ma jeszcze zakończonych zawodów
+                            </p>
+                            <p className="mt-1 text-sm text-slate-500">
+                                Komunikaty będą dostępne po zamknięciu zawodów.
+                            </p>
+                        </div>
+                    ) : (
+                        <div className="grid gap-3 md:grid-cols-2">
+                            {events.map(event => (
+                                <article
+                                    key={event.id}
+                                    className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 p-4 transition hover:border-slate-400"
+                                >
+                                    <div>
+                                        <div className="flex items-start justify-between gap-3">
+                                            <h3 className="font-semibold text-slate-950">
+                                                {event.name}
+                                            </h3>
+                                            <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+                                                Zakończone
+                                            </span>
+                                        </div>
+                                        <p className="mt-2 text-sm text-slate-500">
+                                            {event.start_date
+                                                ? new Date(event.start_date).toLocaleDateString("pl-PL")
+                                                : "Bez daty"}
+                                            {event.location ? ` · ${event.location}` : ""}
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setEventId(String(event.id));
+                                            setShowEventList(false);
+                                            setError("");
+                                            setMessage("");
+                                        }}
+                                        disabled={busy}
+                                        className="flex items-center justify-center gap-2 rounded-lg bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                                    >
+                                        <FileText size={16} />
+                                        Otwórz komunikat
+                                    </button>
+                                </article>
+                            ))}
+                        </div>
+                    )}
+                </section>
+            ) : selectedEvent ? (
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setShowEventList(true);
+                            setEventId("");
+                            setError("");
+                            setMessage("");
+                        }}
+                        className="mb-4 flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-slate-950"
+                    >
+                        <ArrowLeft size={16} />
+                        Wróć do listy zawodów
+                    </button>
 
-                {selectedEvent && (
+                    <h2 className="text-xl font-bold text-slate-950">
+                        {selectedEvent.name}
+                    </h2>
+
                     <div className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-3">
                         <div>
                             <p className="text-xs text-slate-500">Termin</p>
@@ -351,15 +443,15 @@ export default function EventDocumentsModule({ token }) {
                         </div>
                         <div>
                             <p className="text-xs text-slate-500">Status</p>
-                            <p className="mt-1 text-sm font-semibold text-slate-900">
-                                {completed ? "Zakończone" : "Nie zakończono"}
+                            <p className="mt-1 text-sm font-semibold text-emerald-700">
+                                Zakończone
                             </p>
                         </div>
                     </div>
-                )}
-            </section>
+                </section>
+            ) : null}
 
-            {selectedEvent && (
+            {!showEventList && selectedEvent && (
                 <>
                     {!completed && (
                         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">

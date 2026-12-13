@@ -24,6 +24,14 @@ class EnsureUserHasRole
             abort(403, 'Konto jest nieaktywne.');
         }
 
+        if ($user->must_change_password) {
+            return response()->json([
+                'message' => 'Przed dalszym korzystaniem z aplikacji musisz zmienic haslo.',
+                'code' => 'password_change_required',
+                'must_change_password' => true,
+            ], 403);
+        }
+
         return $next($request);
     }
 }

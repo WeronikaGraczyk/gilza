@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import ScoreEntryModal from "@/score-entry-modal";
 import {
     Search, Plus, Pencil, RefreshCw, X, CalendarDays,
     MapPin, Trophy, Users, CheckCircle2, Clock,
@@ -43,6 +44,7 @@ export default function EventModule({ token, user }) {
     const [selected, setSelected] = useState({});
     const [expanded, setExpanded] = useState(null);
     const [details, setDetails] = useState(null);
+    const [scoringEvent, setScoringEvent] = useState(null);
 
     const api = useCallback(async (url, options = {}) => {
         const response = await fetch(url, {
@@ -424,17 +426,25 @@ export default function EventModule({ token, user }) {
                                         </div>
 
                                         <div className="mt-2">
-                                            <span className={`text-xs font-medium ${
-                                                event.registration_status === "open"
+                                            <span className={`text-xs font-medium ${event.registration_status === "open"
                                                     ? "text-emerald-700"
                                                     : "text-slate-500"
-                                            }`}>
+                                                }`}>
                                                 Rejestracja: {event.registration_status === "open" ? "OTWARTA" : "ZAMKNIĘTA"}
                                             </span>
                                         </div>
                                     </div>
 
                                     <div className="flex flex-wrap items-center gap-2">
+                                        {event.status !== "completed" && (
+                                            <button
+                                                onClick={() => setScoringEvent(event)}
+                                                className="rounded-lg bg-slate-950 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                                            >
+                                                Wpisz wyniki
+                                            </button>
+                                        )}
+
                                         <button
                                             onClick={() => toggleDetails(event)}
                                             className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
@@ -538,6 +548,18 @@ export default function EventModule({ token, user }) {
                     Wyświetlone zawody: {events.length}
                 </div>
             </section>
+
+            {scoringEvent && (
+                <ScoreEntryModal
+                    token={token}
+                    event={scoringEvent}
+                    onClose={() => setScoringEvent(null)}
+                    onSaved={(text) => {
+                        setMessage(text);
+                        loadData();
+                    }}
+                />
+            )}
 
             {showForm && (
                 <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/50 p-4 sm:p-8">
@@ -676,9 +698,8 @@ export default function EventModule({ token, user }) {
                                                 return (
                                                     <div
                                                         key={competition.id}
-                                                        className={`flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4 last:border-b-0 ${
-                                                            checked ? "bg-blue-50/40" : "bg-white"
-                                                        }`}
+                                                        className={`flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4 last:border-b-0 ${checked ? "bg-blue-50/40" : "bg-white"
+                                                            }`}
                                                     >
                                                         <label className="flex min-w-[220px] flex-1 cursor-pointer items-start gap-3">
                                                             <input

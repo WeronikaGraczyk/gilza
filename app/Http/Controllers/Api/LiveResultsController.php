@@ -12,6 +12,7 @@ class LiveResultsController extends Controller
     public function events(): JsonResponse
     {
         $events = Event::query()
+            ->where('status', 'in_progress')
             ->whereHas('eventCompetitions')
             ->orderByDesc('start_date')
             ->orderByDesc('id')
@@ -24,6 +25,11 @@ class LiveResultsController extends Controller
 
     public function show(Event $event): JsonResponse
     {
+        abort_unless(
+            $event->status === 'in_progress',
+            404
+        );
+
         $competitions = EventCompetition::query()
             ->where('event_id', $event->id)
             ->with([

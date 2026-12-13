@@ -436,7 +436,7 @@ class EventRegistrationController extends Controller
                     || ($poperResult->final_time_ms ?? null) !== null
                     || !empty($poperResult->notes)
                     || !empty($poperResult->semi_auto)
-                    || (int) ($poperResult->semi_auto_penalty_ms ?? 0) > 0;
+                    || (!empty($poperResult->semi_auto) && (int) ($poperResult->semi_auto_penalty_ms ?? 0) > 0);
 
                 foreach ($attributes as $key => $value) {
                     if (preg_match('/(miss|procedure|no_shoot|bonus)/i', $key) && (int) $value !== 0) {

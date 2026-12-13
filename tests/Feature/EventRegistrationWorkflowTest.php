@@ -425,6 +425,80 @@ class EventRegistrationWorkflowTest extends TestCase
         ]);
     }
 
+    public function test_transfer_allows_empty_poper_start_with_default_semi_auto_penalty(): void
+    {
+        $sourceEvent = $this->makeEvent('Zawody POPER źródłowe');
+        $targetEvent = $this->makeEvent('Zawody POPER docelowe');
+        $athlete = $this->makeAthlete();
+
+        $sourceCompetition = $this->attachCompetition(
+            $sourceEvent,
+            $this->makeCompetition('poper', 10000)
+        );
+
+        $targetCompetition = $this->attachCompetition(
+            $targetEvent,
+            $this->makeCompetition('poper', 10000)
+        );
+
+        $registrationResponse = $this->register(
+            $sourceEvent,
+            $athlete,
+            [$sourceCompetition->id]
+        );
+
+        $registrationResponse->assertCreated();
+
+        $registrationId = $registrationResponse->json('data.id');
+
+        $oldStart = EventStart::where(
+            'event_registration_id',
+            $registrationId
+        )->firstOrFail();
+
+        // Pusty wynik POPER ma domyślną karę 3000 ms,
+        // ale nie oznacza to jeszcze wpisania wyniku.
+        $this->assertDatabaseHas('poper_results', [
+            'event_start_id' => $oldStart->id,
+            'semi_auto_penalty_ms' => 3000,
+        ]);
+
+        $response = $this->postJson(
+            "/api/events/{$sourceEvent->id}/registrations/{$registrationId}/starts/{$oldStart->id}/transfer",
+            [
+                'target_event_id' => $targetEvent->id,
+                'target_event_competition_id' => $targetCompetition->id,
+                'reason' => 'Test przeniesienia pustego startu POPER',
+            ]
+        );
+
+        $response->assertOk();
+
+        $this->assertDatabaseHas('event_starts', [
+            'id' => $oldStart->id,
+            'status' => 'transferred',
+        ]);
+
+        $targetRegistration = EventRegistration::where(
+            'event_id',
+            $targetEvent->id
+        )->where('athlete_id', $athlete->id)->firstOrFail();
+
+        $newStart = EventStart::where(
+            'event_registration_id',
+            $targetRegistration->id
+        )->firstOrFail();
+
+        $this->assertSame('active', $newStart->status);
+
+        $this->assertDatabaseHas('poper_results', [
+            'event_start_id' => $newStart->id,
+        ]);
+
+        $this->assertDatabaseCount('event_start_transfers', 1);
+        $this->assertDatabaseCount('payments', 1);
+        $this->assertDatabaseCount('refunds', 0);
+    }
     public function test_transfer_is_rejected_when_standard_result_has_been_entered(): void
     {
         $sourceEvent = $this->makeEvent('Zawody źródłowe z wynikiem');

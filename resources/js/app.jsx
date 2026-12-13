@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { createRoot } from "react-dom/client";
 
+import EventDocumentsModule from "@/event-documents";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import DataModule from "@/modules";
 import ClubFeesModule from "@/club-fees";
@@ -937,7 +938,7 @@ function Dashboard({ user, onLogout, page, onNavigate, token }) {
     <main className="mx-auto max-w-[1600px] p-8">
         <DiplomasModule token={token} />
     </main>
-) : (page === "Zawody" || page === "Rejestracja" || page === "Kluby" || page === "Zawodnicy" || page === "Konkurencje" || page === "Komunikaty") ? (
+) : (page === "Zawody" || page === "Rejestracja" || page === "Wyniki" || page === "Kluby" || page === "Zawodnicy" || page === "Konkurencje") ? (
     <main className="mx-auto max-w-[1600px] p-8">
         <DataModule
             page={page}
@@ -945,6 +946,10 @@ function Dashboard({ user, onLogout, page, onNavigate, token }) {
             user={user}
             onBack={() => onNavigate("Pulpit")}
         />
+    </main>
+) : page === "Komunikaty" ? (
+    <main className="mx-auto max-w-[1600px] p-8">
+        <EventDocumentsModule token={token} user={user} />
     </main>
 ) : page === "Sędziowie" ? (
     <main className="mx-auto max-w-[1600px] p-8">

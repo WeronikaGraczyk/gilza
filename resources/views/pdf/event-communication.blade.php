@@ -1,3 +1,9 @@
+@php
+    $logoPath = public_path('images/logo-gilza.png');
+    $logoSrc = is_file($logoPath)
+        ? 'data:image/png;base64,' . base64_encode(file_get_contents($logoPath))
+        : null;
+@endphp
 <!DOCTYPE html>
 <html lang="pl">
 <head>
@@ -5,49 +11,96 @@
 <title>Komunikat klasyfikacyjny</title>
 <style>
     @page {
-        size: A4 landscape;
-        margin: 13mm 12mm 15mm 12mm;
+        size: A4 portrait;
+        margin: 10mm 9mm 12mm 9mm;
     }
 
     * { box-sizing: border-box; }
 
     body {
         font-family: DejaVu Sans, sans-serif;
-        font-size: 9px;
+        font-size: 8px;
         color: #111;
-        line-height: 1.35;
+        line-height: 1.3;
     }
 
     h1, h2, h3, p { margin-top: 0; }
 
-    .cover {
-        height: 175mm;
-        text-align: center;
-        padding-top: 24mm;
+        .cover {
+        height: 270mm;
+        text-align: left;
+        padding: 5mm 8mm 0 8mm;
         page-break-after: always;
+        position: relative;
     }
 
-    .cover h1 {
-        font-size: 28px;
-        letter-spacing: 1px;
-        margin-bottom: 24mm;
-    }
-
-    .cover .event-name {
-        font-size: 25px;
+        .cover h1 {
+        font-size: 23px;
+        letter-spacing: 0.5px;
+        text-align: center;
+        margin: 35mm 0 12mm;
         font-weight: bold;
-        margin: 15mm 0;
     }
 
-    .cover .place-date {
-        font-size: 15px;
-        margin-top: 14mm;
+        .cover .event-name {
+        font-size: 19px;
+        font-weight: bold;
+        text-align: center;
+        margin: 0 0 7mm;
     }
 
-    .cover .organizer {
-        font-size: 13px;
+        .cover .place-date {
+        font-size: 12px;
+        text-align: center;
+        margin: 0 0 25mm;
+    }
+
+        .cover .organizer {
+        font-size: 10px;
         line-height: 1.8;
-        margin-top: 18mm;
+        margin-top: 0;
+        text-align: left;
+    }
+
+    .cover-logo {
+        text-align: center;
+        height: 35mm;
+    }
+
+    .cover-logo img {
+        max-width: 65mm;
+        max-height: 32mm;
+        object-fit: contain;
+    }
+
+    .cover-website {
+        text-align: center;
+        font-size: 10px;
+        margin-top: 2mm;
+    }
+
+    .cover-organizer-title {
+        font-weight: bold;
+        font-size: 11px;
+        margin-bottom: 3mm;
+    }
+
+    .cover-organizer-table {
+        width: 100%;
+        border: none;
+        border-collapse: collapse;
+        font-size: 10px;
+    }
+
+    .cover-organizer-table td {
+        border: none;
+        padding: 2px 5px 2px 0;
+        text-align: left;
+        vertical-align: top;
+    }
+
+    .cover-organizer-table td:last-child {
+        text-align: right;
     }
 
     .cover-officials {
@@ -150,6 +203,33 @@
         page-break-inside: avoid;
     }
 
+    .results {
+        table-layout: fixed;
+        width: 100%;
+        font-size: 6px;
+    }
+
+    .results th,
+    .results td {
+        padding: 2px;
+        overflow-wrap: break-word;
+    }
+
+    .results-details {
+        margin-top: 5mm;
+    }
+
+    .results-details th,
+    .results-details td {
+        padding: 3px;
+    }
+
+    .results-standard th,
+    .results-standard td {
+        font-size: 6px;
+        padding: 2px;
+    }
+
     .signatures {
         page-break-before: always;
         padding-top: 15mm;
@@ -213,34 +293,44 @@
 
 {{-- STRONA TYTUŁOWA --}}
 <section class="cover">
+
+    <div class="cover-logo">
+        <img src="{{ $logoSrc }}" alt="Logo Gilza">
+    </div>
+
+    <div class="cover-website">
+        www.lok-pleszew.pl
+    </div>
+
     <h1>KOMUNIKAT KLASYFIKACYJNY</h1>
 
     <div class="event-name">{{ $eventName }}</div>
 
     <div class="place-date">
-        {{ $location }}<br>
         {{ $dateText }}
     </div>
 
     <div class="organizer">
-        @if(data_get($event, 'organizer_name'))
-            <strong>{{ data_get($event, 'organizer_name') }}</strong><br>
-        @endif
+        <div class="cover-organizer-title">Organizator:</div>
 
-        @if(data_get($event, 'organizer_address'))
-            {{ data_get($event, 'organizer_address') }}
-        @endif
+        <table class="cover-organizer-table">
+            <tbody>
+                <tr>
+                    <td>Klub Strzelecki GILZA LOK Pleszew</td>
+                    <td>Licencja PZSS LK-41/2013</td>
+                </tr>
+                <tr>
+                    <td>Zarząd Rejonowy LOK</td>
+                    <td>Pleszew</td>
+                </tr>
+                <tr>
+                    <td>Miejsce zawodów</td>
+                    <td>{{ $location }}</td>
+                </tr>
+            </tbody>
+        </table>
     </div>
 
-    @if(count($coverList))
-        <div class="cover-officials">
-            <strong>Obsada zawodów</strong><br>
-            @foreach($coverList as $official)
-                {{ data_get($official, 'function', 'Sędzia') }}:
-                {{ trim(data_get($official, 'first_name', '') . ' ' . data_get($official, 'last_name', '')) }}<br>
-            @endforeach
-        </div>
-    @endif
 </section>
 
 {{-- OBSADA SĘDZIOWSKA --}}
@@ -295,35 +385,44 @@
             {{ $eventName }} · {{ $location }} · {{ $dateText }}
         </div>
 
-        @php
-            $unresolvedPlaces = collect($rows)
-                ->filter(fn ($row) => data_get($row, 'place') !== null)
-                ->groupBy(fn ($row) => data_get($row, 'place'))
-                ->filter(fn ($group) => $group->count() > 1);
-        @endphp
 
-        @if($unresolvedPlaces->isNotEmpty())
-            <div style="margin: 8px 0; padding: 8px; border: 1px solid #b45309; background: #fff7ed; color: #92400e; font-size: 10px;">
-                <strong>UWAGA — NIEROZSTRZYGNIĘTY REMIS</strong>
-                <br>
-                W tej konkurencji występują wspólne miejsca. Kolejność zawodników w grupie remisu nie została rozstrzygnięta.
-            </div>
-        @endif
 
         @if(count($rows))
             @if($competitionType === 'poper')
-                <table class="results">
+                                <table class="results">
+                    <thead>
+                        <tr>
+                            <th style="width:8%">Miejsce</th>
+                            <th style="width:27%">Nazwisko i imię</th>
+                            <th style="width:17%">Nr licencji</th>
+                            <th style="width:28%">Klub</th>
+                            <th style="width:20%">Czas końcowy</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($rows as $index => $row)
+                            @php $license = data_get($row, 'license'); @endphp
+                            <tr>
+                                <td class="center">{{ data_get($row, 'place', '—') }}</td>
+                                <td class="name">{{ trim(data_get($row, 'last_name', '') . ' ' . data_get($row, 'first_name', '')) }}</td>
+                                <td class="center">{{ $license ? (str_starts_with((string) $license, 'L-') ? $license : 'L-' . $license) : '—' }}</td>
+                                <td>{{ data_get($row, 'club', '') }}</td>
+                                <td class="center">
+                                    @php $finalTime = data_get($row, 'final_time_ms'); @endphp
+                                    <strong>{{ $finalTime !== null ? number_format($finalTime / 1000, 3, ',', ' ') . ' s' : '—' }}</strong>
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+
+                <table class="results results-details">
                     <thead>
                         <tr>
                             <th>Lp.</th>
-                            <th>Miejsce</th>
-                            <th>Nazwisko</th>
-                            <th>Imię</th>
-                            <th>Nr licencji</th>
-                            <th>Klub</th>
+                            <th>Zawodnik</th>
                             <th>Samopowtarzalna / kara</th>
                             <th>Czas surowy</th>
-                            <th>Czas końcowy</th>
                             <th>Pudła</th>
                             <th>Procedura</th>
                             <th>No shoot</th>
@@ -336,90 +435,49 @@
                         @foreach($rows as $index => $row)
                             <tr>
                                 <td class="center">{{ $index + 1 }}</td>
-                                <td class="center">{{ data_get($row, 'place', '—') }}</td>
-                                <td class="name">{{ data_get($row, 'last_name', '') }}</td>
-                                <td class="name">{{ data_get($row, 'first_name', '') }}</td>
-                                <td class="center">{{ data_get($row, 'license', '') }}</td>
-                                <td>{{ data_get($row, 'club', '') }}</td>
+                                <td>{{ trim(data_get($row, 'first_name', '') . ' ' . data_get($row, 'last_name', '')) }}</td>
                                 <td class="center">
-    @if(data_get($row, 'semi_auto'))
-        TAK
-        <br>
-        <small>
-            ({{ number_format(data_get($row, 'semi_auto_penalty_ms', 3000) / 1000, 3, ',', ' ') }} s)
-        </small>
-    @else
-        NIE
-    @endif
-</td>
+                                    @if(data_get($row, 'semi_auto'))
+                                        TAK ({{ number_format(data_get($row, 'semi_auto_penalty_ms', 3000) / 1000, 3, ',', ' ') }} s)
+                                    @else
+                                        NIE
+                                    @endif
+                                </td>
                                 <td class="center">
                                     @php $rawTime = data_get($row, 'raw_time_ms'); @endphp
                                     {{ $rawTime !== null ? number_format($rawTime / 1000, 3, ',', ' ') . ' s' : '—' }}
-                                </td>
-                                <td class="center">
-                                    @php $finalTime = data_get($row, 'final_time_ms'); @endphp
-                                    <strong>{{ $finalTime !== null ? number_format($finalTime / 1000, 3, ',', ' ') . ' s' : '—' }}</strong>
                                 </td>
                                 <td class="center">{{ data_get($row, 'miss_count', 0) }}</td>
                                 <td class="center">{{ data_get($row, 'procedure_count', 0) }}</td>
                                 <td class="center">{{ data_get($row, 'no_shoot_count', 0) }}</td>
                                 <td class="center">{{ data_get($row, 'bonus_count', 0) }}</td>
-                                <td class="center">
-                                    {{ data_get($row, 'percentage') !== null ? number_format(data_get($row, 'percentage'), 2, ',', ' ') . '%' : '—' }}
-                                </td>
+                                <td class="center">{{ data_get($row, 'percentage') !== null ? number_format(data_get($row, 'percentage'), 2, ',', ' ') . '%' : '—' }}</td>
                                 <td>{{ data_get($row, 'notes') ?: '—' }}</td>
                             </tr>
                         @endforeach
                     </tbody>
                 </table>
             @else
-                <table class="results">
+                                <table class="results results-standard">
                     <thead>
                         <tr>
-                            <th>Lp.</th>
-                            <th>Miejsce</th>
-                            <th>Nazwisko</th>
-                            <th>Imię</th>
-                            <th>Nr licencji</th>
-                            <th>Klub</th>
-                            @for($seriesNumber = 1; $seriesNumber <= $seriesCount; $seriesNumber++)
-                                <th>Seria {{ $seriesNumber }}</th>
-                            @endfor
-                            <th>Suma</th>
-                            <th>X10</th>
+                            <th style="width:8%">Miejsce</th>
+                            <th style="width:30%">Nazwisko i imię</th>
+                            <th style="width:17%">Nr licencji</th>
+                            <th style="width:25%">Klub</th>
+                            <th style="width:12%">Suma</th>
+                            <th style="width:8%">X10</th>
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach($rows as $index => $row)
-                            @php
-                                $seriesByNumber = collect(data_get($row, 'series', []))
-                                    ->keyBy(fn ($serie) => (int) data_get($serie, 'number', 0));
-                            @endphp
+                        @foreach($rows as $row)
+                            @php $license = data_get($row, 'license'); @endphp
                             <tr>
-                                <td class="center">{{ $index + 1 }}</td>
                                 <td class="center">{{ data_get($row, 'place', '—') }}</td>
-                                <td class="name">{{ data_get($row, 'last_name', '') }}</td>
-                                <td class="name">{{ data_get($row, 'first_name', '') }}</td>
-                                <td class="center">{{ data_get($row, 'license', '') }}</td>
+                                <td class="name">{{ trim(data_get($row, 'last_name', '') . ' ' . data_get($row, 'first_name', '')) }}</td>
+                                <td class="center">{{ $license ? (str_starts_with((string) $license, 'L-') ? $license : 'L-' . $license) : '—' }}</td>
                                 <td>{{ data_get($row, 'club', '') }}</td>
-
-                                @for($seriesNumber = 1; $seriesNumber <= $seriesCount; $seriesNumber++)
-                                    @php $serie = $seriesByNumber->get($seriesNumber); @endphp
-                                    <td class="center">
-                                        @if($serie)
-                                            {{ data_get($serie, 'points', '—') }}
-                                            @if(data_get($serie, 'x10') !== null)
-                                                <span class="muted">({{ data_get($serie, 'x10') }})</span>
-                                            @endif
-                                        @else
-                                            —
-                                        @endif
-                                    </td>
-                                @endfor
-
-                                <td class="center">
-                                    <strong>{{ data_get($row, 'total_points', '—') }}</strong>
-                                </td>
+                                <td class="center"><strong>{{ data_get($row, 'total_points', '—') }}</strong></td>
                                 <td class="center">{{ data_get($row, 'total_x10', '—') }}</td>
                             </tr>
                         @endforeach

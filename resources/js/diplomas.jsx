@@ -92,20 +92,27 @@ export default function DiplomasModule({ token }) {
         item => String(item.id) === competitionId
     );
 
-    async function downloadPdf(startId = null) {
-        if (!eventId || !competitionId) return;
+    const totalDiplomas = competitions.reduce(
+        (sum, item) => sum + (item.rows || []).length,
+        0
+    );
 
-        const key = startId ? String(startId) : "all";
+    async function downloadPdf(allCompetitions = false) {
+        if (!eventId || (!allCompetitions && !competitionId)) return;
+
+        const key = allCompetitions ? "all" : String(competitionId);
         setDownloading(key);
         setError("");
         setMessage("");
 
         try {
-            const params = new URLSearchParams({
-                competition_id: competitionId,
-            });
+            const params = new URLSearchParams();
 
-            if (startId) params.set("start_id", String(startId));
+            if (allCompetitions) {
+                params.set("all_competitions", "1");
+            } else {
+                params.set("competition_id", competitionId);
+            }
 
             const response = await fetch(
                 `/api/events/${eventId}/diplomas/pdf?${params.toString()}`,
@@ -119,7 +126,7 @@ export default function DiplomasModule({ token }) {
 
             if (!response.ok) {
                 const data = await response.json().catch(() => ({}));
-                throw new Error(data.message || "Nie udało się wygenerować dyplomu.");
+                throw new Error(data.message || "Nie udało się wygenerować dyplomów.");
             }
 
             const blob = await response.blob();
@@ -127,7 +134,10 @@ export default function DiplomasModule({ token }) {
             const link = document.createElement("a");
 
             link.href = url;
-            link.download = `dyplomy-zawody-${eventId}-konkurencja-${competitionId}.pdf`;
+            link.download = allCompetitions
+                ? `dyplomy-zawody-${eventId}-wszystkie-konkurencje.pdf`
+                : `dyplomy-zawody-${eventId}-konkurencja-${competitionId}.pdf`;
+
             document.body.appendChild(link);
             link.click();
             link.remove();
@@ -135,9 +145,9 @@ export default function DiplomasModule({ token }) {
             setTimeout(() => URL.revokeObjectURL(url), 1000);
 
             setMessage(
-                startId
-                    ? "Dyplom zawodnika został wygenerowany."
-                    : "Komplet dyplomów został wygenerowany."
+                allCompetitions
+                    ? "Wygenerowano dyplomy miejsc I-III ze wszystkich konkurencji."
+                    : "Wygenerowano dyplomy miejsc I-III z wybranej konkurencji."
             );
         } catch (err) {
             setError(err.message);
@@ -156,7 +166,7 @@ export default function DiplomasModule({ token }) {
                     <div>
                         <h2 className="text-2xl font-bold text-slate-950">Dyplomy</h2>
                         <p className="mt-1 text-sm text-slate-500">
-                            Generowanie dyplomów na podstawie końcowej klasyfikacji zawodów
+                            Dyplomy za I, II i III miejsce w konkurencjach
                         </p>
                     </div>
                 </div>
@@ -206,7 +216,7 @@ export default function DiplomasModule({ token }) {
                     <button
                         type="button"
                         onClick={loadDiplomaData}
-                        disabled={!eventId || loading}
+                        disabled={!eventId || loading || !!downloading}
                         className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                     >
                         <RefreshCw size={16} />
@@ -215,12 +225,26 @@ export default function DiplomasModule({ token }) {
 
                     <button
                         type="button"
-                        onClick={() => downloadPdf()}
-                        disabled={!selectedCompetition?.rows?.length || !!downloading}
+                        onClick={() => downloadPdf(false)}
+                        disabled={!selectedCompetition?.rows?.length || !!downloading || loading}
+                        className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+                    >
+                        <Download size={16} />
+                        {downloading === String(competitionId)
+                            ? "Generowanie..."
+                            : "Drukuj wybraną konkurencję"}
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={() => downloadPdf(true)}
+                        disabled={!totalDiplomas || !!downloading || loading}
                         className="inline-flex items-center gap-2 rounded-lg bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
                     >
                         <Download size={16} />
-                        {downloading === "all" ? "Generowanie..." : "Pobierz wszystkie dyplomy"}
+                        {downloading === "all"
+                            ? "Generowanie..."
+                            : "Drukuj wszystkie konkurencje"}
                     </button>
                 </div>
 
@@ -247,15 +271,13 @@ export default function DiplomasModule({ token }) {
 
             {selectedCompetition && (
                 <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
-                        <div>
-                            <h3 className="font-semibold text-slate-950">
-                                {selectedCompetition.name}
-                            </h3>
-                            <p className="mt-1 text-xs text-slate-500">
-                                Zawodnicy z przyznanym miejscem: {selectedCompetition.rows.length}
-                            </p>
-                        </div>
+                    <div className="border-b border-slate-100 px-5 py-4">
+                        <h3 className="font-semibold text-slate-950">
+                            {selectedCompetition.name}
+                        </h3>
+                        <p className="mt-1 text-xs text-slate-500">
+                            Dyplomy do wydrukowania: {selectedCompetition.rows.length} (wyłącznie miejsca I-III)
+                        </p>
                     </div>
 
                     {selectedCompetition.rows.length ? (
@@ -263,39 +285,25 @@ export default function DiplomasModule({ token }) {
                             {selectedCompetition.rows.map(row => (
                                 <div
                                     key={row.start_id}
-                                    className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
+                                    className="flex items-center gap-3 px-5 py-4"
                                 >
-                                    <div className="flex min-w-0 items-center gap-3">
-                                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-50 text-sm font-bold text-amber-800">
-                                            {row.place}
-                                        </div>
-                                        <div className="min-w-0">
-                                            <p className="truncate text-sm font-semibold text-slate-900">
-                                                {row.full_name}
-                                            </p>
-                                            <p className="mt-1 text-xs text-slate-500">
-                                                {row.club || "Brak klubu"}
-                                            </p>
-                                        </div>
+                                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-50 text-sm font-bold text-amber-800">
+                                        {row.place}
                                     </div>
-
-                                    <button
-                                        type="button"
-                                        onClick={() => downloadPdf(row.start_id)}
-                                        disabled={!!downloading}
-                                        className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                                    >
-                                        <Download size={15} />
-                                        {downloading === String(row.start_id)
-                                            ? "Generowanie..."
-                                            : "Dyplom PDF"}
-                                    </button>
+                                    <div className="min-w-0">
+                                        <p className="truncate text-sm font-semibold text-slate-900">
+                                            {row.full_name}
+                                        </p>
+                                        <p className="mt-1 text-xs text-slate-500">
+                                            {row.club || "Brak klubu"}
+                                        </p>
+                                    </div>
                                 </div>
                             ))}
                         </div>
                     ) : (
                         <p className="p-5 text-sm text-slate-500">
-                            W tej konkurencji nie ma zawodników z przyznanym miejscem.
+                            W tej konkurencji nie ma zawodników na miejscach I-III z rozstrzygniętą klasyfikacją.
                         </p>
                     )}
                 </section>

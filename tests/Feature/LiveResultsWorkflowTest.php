@@ -363,6 +363,53 @@ class LiveResultsWorkflowTest extends TestCase
             ->assertJsonPath('competitions.0.without_result_count', 1);
     }
 
+    public function test_live_event_list_shows_only_in_progress_events(): void
+    {
+        $this->makeEventCompetition($this->event);
+
+        $draft = $this->makeEvent('Zawody draft');
+        $draft->update(['status' => 'draft']);
+        $this->makeEventCompetition($draft);
+
+        $planned = $this->makeEvent('Zawody planowane');
+        $planned->update(['status' => 'planned']);
+        $this->makeEventCompetition($planned);
+
+        $completed = $this->makeEvent('Zawody zakonczone');
+        $completed->update(['status' => 'completed']);
+        $this->makeEventCompetition($completed);
+
+        $response = $this->getJson('/api/live/events');
+
+        $response->assertOk()
+            ->assertJsonFragment(['id' => $this->event->id])
+            ->assertJsonMissing(['id' => $draft->id])
+            ->assertJsonMissing(['id' => $planned->id])
+            ->assertJsonMissing(['id' => $completed->id]);
+    }
+
+    public function test_live_event_details_return_404_for_draft_and_planned_events(): void
+    {
+        $draft = $this->makeEvent('Szczegoly draft');
+        $draft->update(['status' => 'draft']);
+        $this->makeEventCompetition($draft);
+
+        $planned = $this->makeEvent('Szczegoly planowane');
+        $planned->update(['status' => 'planned']);
+        $this->makeEventCompetition($planned);
+
+        $this->getJson('/api/live/events/' . $draft->id)->assertNotFound();
+        $this->getJson('/api/live/events/' . $planned->id)->assertNotFound();
+    }
+
+    public function test_live_event_details_return_404_for_completed_events(): void
+    {
+        $completed = $this->makeEvent('Szczegoly zakonczone');
+        $completed->update(['status' => 'completed']);
+        $this->makeEventCompetition($completed);
+
+        $this->getJson('/api/live/events/' . $completed->id)->assertNotFound();
+    }
     public function test_live_reading_does_not_create_or_modify_scorecards_or_results(): void
     {
         $eventCompetition = $this->makeEventCompetition($this->event);
@@ -384,3 +431,4 @@ class LiveResultsWorkflowTest extends TestCase
         ]);
     }
 }
+

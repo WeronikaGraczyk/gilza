@@ -3,9 +3,10 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Http\Request;
 use App\Models\User;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Laravel\Sanctum\PersonalAccessToken;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
@@ -17,20 +18,17 @@ class AuthController extends Controller
             'password' => ['required', 'string'],
         ]);
 
-         $user = User::where("email", strtolower($credentials["email"]))->first();
-        if (!$user || !Hash::check($credentials["password"], $user->password)) {
+        $user = User::where('email', strtolower($credentials['email']))->first();
+        if (! $user || ! Hash::check($credentials['password'], $user->password)) {
             throw ValidationException::withMessages([
                 'email' => ['Nieprawidlowy adres e-mail lub haslo.'],
             ]);
         }
 
-        
-
-        if (!$user->is_active) {
-
+        if (! $user->is_active) {
 
             return response()->json([
-                'message' => 'Konto jest nieaktywne.'
+                'message' => 'Konto jest nieaktywne.',
             ], 403);
         }
 
@@ -53,7 +51,7 @@ class AuthController extends Controller
         $request->user()->currentAccessToken()?->delete();
 
         return response()->json([
-            'message' => 'Wylogowano pomyslnie.'
+            'message' => 'Wylogowano pomyslnie.',
         ]);
     }
 
@@ -80,7 +78,7 @@ class AuthController extends Controller
 
         $user = $request->user();
 
-        if (!Hash::check($data['current_password'], $user->password)) {
+        if (! Hash::check($data['current_password'], $user->password)) {
             throw ValidationException::withMessages([
                 'current_password' => ['Aktualne haslo jest nieprawidlowe.'],
             ]);
@@ -91,8 +89,18 @@ class AuthController extends Controller
             'must_change_password' => false,
         ])->save();
 
+        $currentToken = $user->currentAccessToken();
+
+        if ($currentToken instanceof PersonalAccessToken) {
+            $user->tokens()
+                ->where('id', '!=', $currentToken->getKey())
+                ->delete();
+        } else {
+            $user->tokens()->delete();
+        }
+
         return response()->json([
-            'message' => 'Haslo zostalo zmienione.'
+            'message' => 'Haslo zostalo zmienione.',
         ]);
     }
 }

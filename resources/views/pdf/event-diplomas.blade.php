@@ -1,35 +1,51 @@
+@php
+    $logoPath = public_path('images/logo-gilza.png');
+    $logoSrc = is_file($logoPath)
+        ? 'data:image/png;base64,' . base64_encode(file_get_contents($logoPath))
+        : null;
+@endphp
 <!DOCTYPE html>
 <html lang="pl">
 <head>
     <meta charset="UTF-8">
     <style>
         @page {
-            margin: 15mm;
+            size: A4 portrait;
+            margin: 12mm;
         }
 
         * {
             box-sizing: border-box;
         }
 
-        body {
+        html, body {
+            margin: 0;
+            padding: 0;
             font-family: "DejaVu Sans", sans-serif;
             color: #172033;
-            margin: 0;
         }
 
         .diploma {
-            height: 267mm;
-            border: 5px double #b08a42;
-            padding: 18mm 15mm;
-            text-align: center;
             position: relative;
-            page-break-after: always;
+            width: 100%;
+            height: 273mm;
+            margin: 0;
+            padding: 8mm 10mm;
+            text-align: center;
+            overflow: hidden;
+            page-break-inside: avoid;
         }
 
-        .diploma:last-child {
-            page-break-after: auto;
+        .brand-logo {
+            margin-top: 2mm;
+            text-align: center;
         }
 
+        .brand-logo img {
+            max-width: 55mm;
+            max-height: 28mm;
+            object-fit: contain;
+        }
         .brand {
             color: #9a7837;
             font-size: 13px;
@@ -42,63 +58,63 @@
             font-size: 38px;
             font-weight: bold;
             letter-spacing: 5px;
-            margin-top: 20mm;
+            margin-top: 17mm;
             color: #172033;
         }
 
         .subtitle {
-            margin-top: 8mm;
+            margin-top: 7mm;
             font-size: 16px;
             color: #64748b;
         }
 
         .name {
-            margin: 17mm 0 8mm;
-            padding-bottom: 5mm;
-            border-bottom: 2px solid #b08a42;
+            margin: 15mm 0 7mm;
+            padding-bottom: 4mm;
+            border-bottom: 1px solid #b08a42;
             font-size: 27px;
             font-weight: bold;
         }
 
         .description {
             font-size: 15px;
-            line-height: 2;
-            margin-top: 8mm;
+            line-height: 1.8;
+            margin-top: 7mm;
         }
 
         .place {
-            font-size: 42px;
+            font-size: 40px;
             font-weight: bold;
             color: #9a7837;
-            margin: 8mm 0;
+            margin: 7mm 0;
         }
 
         .competition {
             font-size: 19px;
             font-weight: bold;
-            margin-top: 7mm;
+            margin-top: 6mm;
         }
 
         .event {
             font-size: 17px;
             font-weight: bold;
-            margin-top: 12mm;
+            margin-top: 10mm;
         }
 
         .details {
             color: #64748b;
             font-size: 12px;
             margin-top: 5mm;
-            line-height: 1.8;
+            line-height: 1.7;
         }
 
         .signatures {
             position: absolute;
-            left: 18mm;
-            right: 18mm;
-            bottom: 20mm;
+            left: 10mm;
+            right: 10mm;
+            bottom: 12mm;
             display: table;
-            width: calc(100% - 36mm);
+            width: calc(100% - 20mm);
         }
 
         .signature {
@@ -114,42 +130,35 @@
             font-size: 10px;
             color: #64748b;
         }
-
-        .date {
-            margin-top: 10mm;
-            color: #64748b;
-            font-size: 12px;
-        }
     </style>
 </head>
 <body>
-@foreach ($rows as $row)
+@foreach ($diplomas as $diploma)
     <div class="diploma">
+        <div class="brand-logo">@if($logoSrc)<img src="{{ $logoSrc }}" alt="Logo Gilza">@endif</div>
         <div class="brand">GILZA</div>
 
         <div class="title">DYPLOM</div>
         <div class="subtitle">za osiągnięcie sportowe</div>
 
-        <div class="name">{{ $row['full_name'] }}</div>
+        <div class="name">{{ $diploma['row']['full_name'] }}</div>
 
         <div class="description">
             otrzymuje dyplom za zajęcie
         </div>
 
         <div class="place">
-            @if ($row['place'] === 1)
+            @if ((int) $diploma['row']['place'] === 1)
                 I MIEJSCA
-            @elseif ($row['place'] === 2)
+            @elseif ((int) $diploma['row']['place'] === 2)
                 II MIEJSCA
-            @elseif ($row['place'] === 3)
+            @elseif ((int) $diploma['row']['place'] === 3)
                 III MIEJSCA
-            @else
-                {{ $row['place'] }}. MIEJSCA
             @endif
         </div>
 
         <div class="description">w konkurencji</div>
-        <div class="competition">{{ $competition['name'] }}</div>
+        <div class="competition">{{ $diploma['competition_name'] }}</div>
 
         <div class="event">{{ $event->name }}</div>
 
@@ -161,8 +170,8 @@
                     – {{ $event->end_date->format('d.m.Y') }}
                 @endif
             @endif
-            @if ($row['club'])
-                <br>Klub: {{ $row['club'] }}
+            @if ($diploma['row']['club'])
+                <br>Klub: {{ $diploma['row']['club'] }}
             @endif
             @if ($event->organizer_name)
                 <br>Organizator: {{ $event->organizer_name }}
@@ -178,6 +187,9 @@
             </div>
         </div>
     </div>
+    @if (!$loop->last)
+        <div style="page-break-after: always;"></div>
+    @endif
 @endforeach
 </body>
 </html>

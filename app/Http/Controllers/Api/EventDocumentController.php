@@ -73,6 +73,7 @@ class EventDocumentController extends Controller
     public function validation(Event $event)
     {
         $data = $this->buildDocumentData($event);
+        $data = $this->buildCommunicationData($data, false);
         $validation = $this->validateDocumentData($data);
 
         return response()->json([
@@ -89,9 +90,10 @@ class EventDocumentController extends Controller
         );
 
         $data = $this->buildDocumentData($event);
+        $data = $this->buildCommunicationData($data, true);
 
         $pdf = Pdf::loadView('pdf.event-communication', $data)
-            ->setPaper('a4', 'landscape')
+            ->setPaper('a4', 'portrait')
             ->setOptions([
                 'defaultFont' => 'DejaVu Sans',
                 'isHtml5ParserEnabled' => true,
@@ -132,8 +134,9 @@ class EventDocumentController extends Controller
                 ) + 1;
 
                 $data = $this->buildDocumentData($lockedEvent);
+                $validationData = $this->buildCommunicationData($data, false);
 
-                $validation = $this->validateDocumentData($data);
+                $validation = $this->validateDocumentData($validationData);
 
                 if (!$validation['can_publish']) {
                     throw \Illuminate\Validation\ValidationException::withMessages([
@@ -141,8 +144,10 @@ class EventDocumentController extends Controller
                     ]);
                 }
 
-                $pdf = Pdf::loadView('pdf.event-communication', $data)
-                    ->setPaper('a4', 'landscape')
+                $pdfData = $this->buildCommunicationData($data, true);
+
+                $pdf = Pdf::loadView('pdf.event-communication', $pdfData)
+                    ->setPaper('a4', 'portrait')
                     ->setOptions([
                         'defaultFont' => 'DejaVu Sans',
                         'isHtml5ParserEnabled' => true,
@@ -202,7 +207,11 @@ class EventDocumentController extends Controller
         $competitions = collect($data['competitions'])
             ->map(function ($competition) use ($unresolvedStartIds) {
                 $rows = collect($competition['rows'])
-                    ->filter(fn ($row) => $row['place'] !== null && !in_array((int) $row['start_id'], $unresolvedStartIds, true))
+                    ->filter(fn ($row) =>
+                        ($row['status'] ?? null) === 'active'
+                        && in_array((int) ($row['place'] ?? 0), [1, 2, 3], true)
+                        && !in_array((int) $row['start_id'], $unresolvedStartIds, true)
+                    )
                     ->map(fn ($row) => [
                         'start_id' => (int) $row['start_id'],
                         'full_name' => $row['full_name'],
@@ -240,6 +249,9 @@ class EventDocumentController extends Controller
     /**
      * Generowanie jednego lub wielu dyplomów PDF.
      */
+    /**
+     * Generowanie dyplomów: miejsca I-III w jednej lub wszystkich konkurencjach.
+     */
     public function diplomaPdf(Request $request, Event $event)
     {
         abort_unless(
@@ -249,9 +261,15 @@ class EventDocumentController extends Controller
         );
 
         $validated = $request->validate([
-            'competition_id' => ['required', 'integer'],
-            'start_id' => ['nullable', 'integer'],
+            'competition_id' => ['nullable', 'integer', 'required_without:all_competitions'],
+            'all_competitions' => ['nullable', 'boolean'],
         ]);
+
+        $allCompetitions = (bool) ($validated['all_competitions'] ?? false);
+
+        if (!$allCompetitions && empty($validated['competition_id'])) {
+            abort(422, 'Wybierz konkurencję albo drukuj wszystkie konkurencje.');
+        }
 
         $data = $this->buildDocumentData($event);
 
@@ -261,37 +279,48 @@ class EventDocumentController extends Controller
             ->map(fn ($id) => (int) $id)
             ->all();
 
-        $competition = collect($data['competitions'])->first(
-            fn ($item) => (int) $item['id'] === (int) $validated['competition_id']
-        );
+        $competitions = collect($data['competitions']);
 
-        abort_unless(
-            $competition,
-            404,
-            'Nie znaleziono konkurencji w tych zawodach.'
-        );
+        if (!$allCompetitions) {
+            $competitions = $competitions->filter(
+                fn ($item) => (int) $item['id'] === (int) $validated['competition_id']
+            );
 
-        $rows = collect($competition['rows'])
-            ->filter(fn ($row) => $row['place'] !== null && !in_array((int) $row['start_id'], $unresolvedStartIds, true));
-
-        if (!empty($validated['start_id'])) {
-            $rows = $rows->filter(
-                fn ($row) => (int) $row['start_id'] === (int) $validated['start_id']
+            abort_if(
+                $competitions->isEmpty(),
+                404,
+                'Nie znaleziono konkurencji w tych zawodach.'
             );
         }
 
-        $rows = $rows->values();
+        $diplomas = [];
+
+        foreach ($competitions as $competition) {
+            $rows = collect($competition['rows'])
+                ->filter(fn ($row) =>
+                    ($row['status'] ?? null) === 'active'
+                    && in_array((int) ($row['place'] ?? 0), [1, 2, 3], true)
+                    && !in_array((int) $row['start_id'], $unresolvedStartIds, true)
+                )
+                ->values();
+
+            foreach ($rows as $row) {
+                $diplomas[] = [
+                    'row' => $row,
+                    'competition_name' => $competition['name'],
+                ];
+            }
+        }
 
         abort_if(
-            $rows->isEmpty(),
+            count($diplomas) === 0,
             422,
-            'Brak zawodników z przyznanym miejscem do wystawienia dyplomu.'
+            'Brak zawodników na miejscach I-III z rozstrzygniętą klasyfikacją.'
         );
 
         $pdf = Pdf::loadView('pdf.event-diplomas', [
             'event' => $event,
-            'competition' => $competition,
-            'rows' => $rows,
+            'diplomas' => $diplomas,
         ])
             ->setPaper('a4', 'portrait')
             ->setOptions([
@@ -300,8 +329,9 @@ class EventDocumentController extends Controller
                 'isRemoteEnabled' => false,
             ]);
 
-        $filename = 'dyplomy-zawody-' . $event->id
-            . '-konkurencja-' . $competition['id'] . '.pdf';
+        $filename = $allCompetitions
+            ? 'dyplomy-zawody-' . $event->id . '-wszystkie-konkurencje.pdf'
+            : 'dyplomy-zawody-' . $event->id . '-konkurencja-' . $validated['competition_id'] . '.pdf';
 
         return response($pdf->output(), 200, [
             'Content-Type' => 'application/pdf',
@@ -546,6 +576,10 @@ class EventDocumentController extends Controller
                     'type' => $competition['type'],
                     'tie_key' => $key,
                     'resolved' => $resolved,
+                    'place' => min(array_filter(
+                        array_column($rows, 'place'),
+                        fn ($place) => $place !== null
+                    )),
                     'rows' => array_map(function ($row) use ($competition) {
                         return [
                             'start_id' => $row['start_id'],
@@ -595,6 +629,13 @@ class EventDocumentController extends Controller
             $expectedSeriesCount = max(1, (int) ($competition['series_count'] ?? 1));
 
             foreach ($rows as $row) {
+                $hasClassificationResult = $type === 'poper'
+                    ? ($row['final_time_ms'] ?? null) !== null
+                    : ($row['total_points'] ?? null) !== null;
+
+                // Nie pomijamy aktywnych startów bez wyniku.
+                // Walidacja musi zgłosić brakujące dane przed publikacją.
+
                 $fullName = trim(
                     ($row['first_name'] ?? '') . ' ' . ($row['last_name'] ?? '')
                 );
@@ -741,8 +782,8 @@ class EventDocumentController extends Controller
         }
 
         foreach ($this->buildTieGroups($competitions) as $group) {
-            if (!$group['resolved']) {
-                $warnings[] = 'Nierozstrzygnięty remis w konkurencji: ' . $group['competition_name'] . '. Ustal kolejność zawodników w panelu klasyfikacji.';
+            if (!$group['resolved'] && ($group['place'] ?? 999) <= 6) {
+                $warnings[] = 'Nierozstrzygnięty remis w TOP 6 konkurencji: ' . $group['competition_name'] . '. Ustal kolejność zawodników w panelu klasyfikacji.';
             }
         }
 
@@ -774,6 +815,36 @@ class EventDocumentController extends Controller
             ],
         ];
     }
+    private function buildCommunicationData(
+        array $data,
+        bool $limitToTopTen = true
+    ): array {
+        foreach ($data['competitions'] as &$competition) {
+            $rows = array_values(array_filter(
+                $competition['rows'] ?? [],
+                fn ($row) => ($row['status'] ?? null) === 'active'
+            ));
+
+            if ($limitToTopTen) {
+                $rows = array_values(array_filter(
+                    $rows,
+                    function ($row) use ($competition) {
+                        return ($competition['type'] ?? 'standard') === 'poper'
+                            ? ($row['final_time_ms'] ?? null) !== null
+                            : ($row['total_points'] ?? null) !== null;
+                    }
+                ));
+
+
+            }
+
+            $competition['rows'] = $rows;
+        }
+        unset($competition);
+
+        return $data;
+    }
+
     private function buildDocumentData(Event $event): array
     {
         $event->load([
@@ -903,7 +974,61 @@ class EventDocumentController extends Controller
                     });
                 }
 
-                                $previousTieKey = null;
+                                // Stabilne losowanie kolejności nierozstrzygniętych
+                // remisów rozpoczynających się od 7. miejsca.
+                $tieIndexes = [];
+
+                foreach ($competitionStarts as $position => $candidate) {
+                    $key = $this->classificationTieKey($candidate, $type);
+
+                    if ($key !== null) {
+                        $tieIndexes[$key][] = $position;
+                    }
+                }
+
+                foreach ($tieIndexes as $key => $positions) {
+                    if (count($positions) < 2 || min($positions) < 6) {
+                        continue;
+                    }
+
+                    $manualOrders = array_map(
+                        fn ($position) => $competitionStarts[$position]['manual_order'] ?? null,
+                        $positions
+                    );
+
+                    $manuallyResolved = !in_array(null, $manualOrders, true)
+                        && count(array_unique($manualOrders)) === count($manualOrders);
+
+                    if ($manuallyResolved) {
+                        continue;
+                    }
+
+                    $tiedRows = [];
+
+                    foreach ($positions as $position) {
+                        $tiedRows[] = $competitionStarts[$position];
+                    }
+
+                    usort($tiedRows, function ($a, $b) use ($eventCompetition, $key) {
+                        $aHash = hash(
+                            'sha256',
+                            $eventCompetition->id . ':' . $key . ':' . ($a['start_id'] ?? 0)
+                        );
+
+                        $bHash = hash(
+                            'sha256',
+                            $eventCompetition->id . ':' . $key . ':' . ($b['start_id'] ?? 0)
+                        );
+
+                        return strcmp($aHash, $bHash);
+                    });
+
+                    foreach ($positions as $offset => $position) {
+                        $competitionStarts[$position] = $tiedRows[$offset];
+                    }
+                }
+
+                $previousTieKey = null;
                 $previousPlace = null;
 
                 foreach ($competitionStarts as $index => &$row) {
@@ -932,7 +1057,8 @@ class EventDocumentController extends Controller
                     if (
                         $tieKey !== null &&
                         $tieKey === $previousTieKey &&
-                        !$tieResolved
+                        !$tieResolved &&
+                        $index < 6
                     ) {
                         $row['place'] = $previousPlace;
                     } else {
@@ -995,6 +1121,7 @@ class EventDocumentController extends Controller
 
         return [
             'start_id' => (int) $start->id,
+            'status' => (string) $start->status,
             'first_name' => $firstName,
             'last_name' => $lastName,
             'full_name' => trim($firstName . ' ' . $lastName),

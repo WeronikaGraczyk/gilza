@@ -10,6 +10,7 @@ export default function ResultsModule({ token }) {
     const [eventId, setEventId] = useState("");
     const [cards, setCards] = useState([]);
     const [code, setCode] = useState("");
+    const [searchQuery, setSearchQuery] = useState("");
     const [card, setCard] = useState(null);
     const [series, setSeries] = useState([]);
     const [poper, setPoper] = useState({
@@ -26,6 +27,7 @@ export default function ResultsModule({ token }) {
     const [error, setError] = useState("");
     const [message, setMessage] = useState("");
     const scannerRef = useRef(null);
+    const resultInputRef = useRef(null);
 
     const api = useCallback(async (url, options = {}) => {
         const response = await fetch(url, {
@@ -80,7 +82,7 @@ export default function ResultsModule({ token }) {
     useEffect(() => { loadEvents(); }, [loadEvents]);
     useEffect(() => { loadCards(); }, [loadCards]);
 
-    function prepareCard(data) {
+    function prepareCard(data, focusResult = true) {
         setCard(data);
         setError("");
         setMessage("");
@@ -107,6 +109,10 @@ export default function ResultsModule({ token }) {
             semi_auto: oldPoper.semi_auto ?? false,
             notes: oldPoper.notes ?? "",
         });
+
+        if (focusResult) {
+            setTimeout(() => resultInputRef.current?.focus(), 100);
+        }
     }
 
     async function scanCode(value) {
@@ -124,10 +130,10 @@ export default function ResultsModule({ token }) {
         } catch (err) {
             setCard(null);
             setError(err.message);
+            setTimeout(() => scannerRef.current?.focus(), 50);
         } finally {
             setLoading(false);
             setCode("");
-            setTimeout(() => scannerRef.current?.focus(), 50);
         }
     }
 
@@ -162,7 +168,7 @@ export default function ResultsModule({ token }) {
             setMessage("Wynik został zapisany.");
             await loadCards();
             const refreshed = await api(`/api/scorecards/${card.code}`);
-            prepareCard(refreshed.data);
+            prepareCard(refreshed.data, false);
             scannerRef.current?.focus();
         } catch (err) {
             setError(err.message);
@@ -194,7 +200,7 @@ export default function ResultsModule({ token }) {
 
             setMessage("Wynik POPER został zapisany.");
             const refreshed = await api(`/api/scorecards/${card.code}`);
-            prepareCard(refreshed.data);
+            prepareCard(refreshed.data, false);
             await loadCards();
             scannerRef.current?.focus();
         } catch (err) {
@@ -217,6 +223,18 @@ export default function ResultsModule({ token }) {
         (poper.semi_auto ? 3000 : 0);
 
     const poperFinal = Number(poper.raw_time_ms || 0) + poperPenalty;
+
+    const normalizedSearch = searchQuery.trim().toLocaleLowerCase("pl");
+    const filteredCards = cards.filter(item => {
+        const searchable = [
+            item.first_name,
+            item.last_name,
+            item.license_number,
+            item.competition_name,
+        ].filter(Boolean).join(" ").toLocaleLowerCase("pl");
+
+        return searchable.includes(normalizedSearch);
+    });
 
     return (
         <div className="space-y-6">
@@ -290,6 +308,24 @@ export default function ResultsModule({ token }) {
                     <p className="mt-2 text-xs text-slate-500">
                         Skaner USB powinien działać jako klawiatura i wysyłać Enter po odczycie.
                     </p>
+
+                    <div className="mt-5">
+                        <label className="mb-2 block text-sm font-semibold text-slate-700">
+                            <Search size={17} className="mr-2 inline" />
+                            Nie masz skanera? Wyszukaj zawodnika
+                        </label>
+                        <input
+                            type="search"
+                            value={searchQuery}
+                            onChange={e => setSearchQuery(e.target.value)}
+                            autoComplete="off"
+                            placeholder="Wpisz nazwisko, imię lub numer licencji..."
+                            className="w-full rounded-xl border border-slate-300 px-4 py-3 text-base outline-none focus:border-slate-900"
+                        />
+                        <p className="mt-2 text-xs text-slate-500">
+                            Wybierz zawodnika z listy kart startowych poniżej.
+                        </p>
+                    </div>
                 </div>
             </section>
 
@@ -326,6 +362,7 @@ export default function ResultsModule({ token }) {
                                             Czas surowy (ms)
                                         </span>
                                         <input
+                                            ref={resultInputRef}
                                             type="number"
                                             min="1"
                                             required
@@ -418,6 +455,7 @@ export default function ResultsModule({ token }) {
                                                 <label className="space-y-1">
                                                     <span className="block text-xs text-slate-500">Punkty</span>
                                                     <input
+                                                        ref={index === 0 ? resultInputRef : null}
                                                         type="number"
                                                         min="0"
                                                         max={card.max_points_per_series}
@@ -494,18 +532,22 @@ export default function ResultsModule({ token }) {
                             Aktywne starty zawodników w wybranych zawodach.
                         </p>
                     </div>
-                    <span className="text-sm text-slate-500">{cards.length} kart</span>
+                    <span className="text-sm text-slate-500">
+                        {filteredCards.length} z {cards.length} kart
+                    </span>
                 </div>
 
                 {loading ? (
                     <p className="p-8 text-center text-sm text-slate-500">Ładowanie...</p>
-                ) : cards.length === 0 ? (
+                ) : filteredCards.length === 0 ? (
                     <p className="p-8 text-center text-sm text-slate-500">
-                        Brak aktywnych startów w tych zawodach.
+                        {normalizedSearch
+                            ? "Nie znaleziono zawodnika pasującego do wyszukiwania."
+                            : "Brak aktywnych startów w tych zawodach."}
                     </p>
                 ) : (
                     <div className="divide-y divide-slate-100">
-                        {cards.map(item => (
+                        {filteredCards.map(item => (
                             <button
                                 key={item.code}
                                 onClick={() => prepareCard(item)}
