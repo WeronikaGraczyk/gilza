@@ -4,6 +4,7 @@ import {
     MapPin, Trophy, Users, CheckCircle2, Clock,
     Play, Pause, Flag, ChevronDown, ChevronUp
 } from "lucide-react";
+import useModalEscape from "./hooks/use-modal-escape";
 
 const emptyEvent = {
     name: "",
@@ -40,7 +41,17 @@ export default function EventModule({ token, user, onOpenResults, onOpenRegistra
     const [showForm, setShowForm] = useState(false);
     const [editing, setEditing] = useState(null);
     const [form, setForm] = useState(emptyEvent);
+    useModalEscape(
+        showForm,
+        () => setShowForm(false),
+        !saving
+    );
     const [selected, setSelected] = useState({});
+    const [referees, setReferees] = useState([]);
+    const [refereeFunctions, setRefereeFunctions] = useState([]);
+    const [selectedReferees, setSelectedReferees] = useState({});
+    const [refereeSearch, setRefereeSearch] = useState("");
+    const [loadingReferees, setLoadingReferees] = useState(false);
     const [expanded, setExpanded] = useState(null);
     const [details, setDetails] = useState(null);
 
@@ -66,6 +77,24 @@ export default function EventModule({ token, user, onOpenResults, onOpenRegistra
 
         return data;
     }, [token]);
+
+    const loadRefereeData = useCallback(async () => {
+    setLoadingReferees(true);
+
+    try {
+        const [refereeResponse, functionResponse] = await Promise.all([
+            api("/api/referees?active=true"),
+            api("/api/referee-functions?active=true"),
+        ]);
+
+        setReferees(refereeResponse.data || []);
+        setRefereeFunctions(functionResponse.data || []);
+    } catch (err) {
+        setError(err.message);
+    } finally {
+        setLoadingReferees(false);
+    }
+}, [api]);
 
     const loadData = useCallback(async () => {
         setLoading(true);
@@ -95,6 +124,9 @@ export default function EventModule({ token, user, onOpenResults, onOpenRegistra
     }, [loadData]);
 
     function startCreate() {
+        setSelectedReferees({});
+setRefereeSearch("");
+loadRefereeData();
         setEditing(null);
         setForm({ ...emptyEvent });
         setSelected({});
@@ -131,6 +163,23 @@ export default function EventModule({ token, user, onOpenResults, onOpenRegistra
             });
 
             setSelected(current);
+            const assignmentResponse = await api(
+    `/api/events/${data.id}/referee-assignments`
+);
+
+const refereeSelection = {};
+
+(assignmentResponse.data || []).forEach(assignment => {
+    refereeSelection[assignment.referee_id] = {
+        referee_function_id: assignment.referee_function_id,
+        show_on_first_page: assignment.show_on_first_page,
+        assignment_id: assignment.id,
+    };
+});
+
+setSelectedReferees(refereeSelection);
+setRefereeSearch("");
+await loadRefereeData();
             setShowForm(true);
         } catch (err) {
             setError(err.message);
@@ -159,6 +208,33 @@ export default function EventModule({ token, user, onOpenResults, onOpenRegistra
         }));
     }
 
+    function toggleReferee(refereeId) {
+        setSelectedReferees(prev => {
+            const next = { ...prev };
+
+            if (next[refereeId]) {
+                delete next[refereeId];
+            } else {
+                next[refereeId] = {
+                    referee_function_id: "",
+                    show_on_first_page: false,
+                };
+            }
+
+            return next;
+        });
+    }
+
+    function updateRefereeSelection(refereeId, field, value) {
+        setSelectedReferees(prev => ({
+            ...prev,
+            [refereeId]: {
+                ...prev[refereeId],
+                [field]: value,
+            },
+        }));
+    }
+
     async function saveEvent(e) {
         e.preventDefault();
         setSaving(true);
@@ -179,23 +255,90 @@ export default function EventModule({ token, user, onOpenResults, onOpenRegistra
                 competitions: competitionsPayload,
             };
 
-            if (editing) {
-                await api(`/api/events/${editing.id}`, {
+            for (const [refereeId, config] of Object.entries(selectedReferees)) {
+                if (!config.referee_function_id) {
+                    throw new Error(
+                        "Wybierz funkcję dla każdego zaznaczonego sędziego."
+                    );
+                }
+            }
+
+            const eventResponse = editing
+                ? await api(`/api/events/${editing.id}`, {
                     method: "PUT",
                     body: JSON.stringify(payload),
-                });
-            } else {
-                await api("/api/events", {
+                })
+                : await api("/api/events", {
                     method: "POST",
                     body: JSON.stringify(payload),
                 });
+
+            const savedEvent = eventResponse.data || eventResponse;
+
+            if (!savedEvent.id) {
+                throw new Error(
+                    "Zawody zostały zapisane, ale API nie zwróciło ich identyfikatora. Obsada nie została zsynchronizowana."
+                );
+            }
+
+            const assignmentResponse = await api(
+                `/api/events/${savedEvent.id}/referee-assignments`
+            );
+
+            const existingAssignments = assignmentResponse.data || [];
+            const desiredEntries = Object.entries(selectedReferees);
+            const desiredIds = desiredEntries.map(([id]) => Number(id));
+
+            // Usunięcie sędziów odznaczonych w formularzu.
+            for (const assignment of existingAssignments) {
+                if (!desiredIds.includes(Number(assignment.referee_id))) {
+                    await api(
+                        `/api/events/${savedEvent.id}/referee-assignments/${assignment.id}`,
+                        { method: "DELETE" }
+                    );
+                }
+            }
+
+            // Dodanie nowych sędziów lub aktualizacja istniejących.
+            for (const [refereeId, config] of desiredEntries) {
+                const existing = existingAssignments.find(
+                    item => Number(item.referee_id) === Number(refereeId)
+                );
+
+                const assignmentPayload = {
+                    referee_id: Number(refereeId),
+                    referee_function_id: Number(config.referee_function_id),
+                    show_on_first_page: !!config.show_on_first_page,
+                };
+
+                if (existing) {
+                    await api(
+                        `/api/events/${savedEvent.id}/referee-assignments/${existing.id}`,
+                        {
+                            method: "PUT",
+                            body: JSON.stringify({
+                                referee_function_id: assignmentPayload.referee_function_id,
+                                show_on_first_page: assignmentPayload.show_on_first_page,
+                            }),
+                        }
+                    );
+                } else {
+                    await api(
+                        `/api/events/${savedEvent.id}/referee-assignments`,
+                        {
+                            method: "POST",
+                            body: JSON.stringify(assignmentPayload),
+                        }
+                    );
+                }
             }
 
             setShowForm(false);
             setEditing(null);
+            setSelectedReferees({});
             setMessage(editing
-                ? "Zawody zostały zaktualizowane."
-                : "Zawody zostały utworzone."
+                ? "Zawody i obsada sędziowska zostały zaktualizowane."
+                : "Zawody i obsada sędziowska zostały utworzone."
             );
             await loadData();
         } catch (err) {
@@ -737,6 +880,130 @@ export default function EventModule({ token, user, onOpenResults, onOpenRegistra
                                         <p className="mt-3 text-xs text-slate-500">
                                             Konkurencje już przypisane do zawodów są chronione przed usunięciem. Możesz dopisać kolejne.
                                         </p>
+                                    )}
+                                </section>
+                                <section className="border-t border-slate-100 pt-6">
+                                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                                        <div>
+                                            <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
+                                                Obsada sędziowska
+                                            </h3>
+                                            <p className="mt-1 text-xs text-slate-500">
+                                                Wybierz sędziów i przypisz każdemu funkcję.
+                                            </p>
+                                        </div>
+
+                                        <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+                                            Wybrano: {Object.keys(selectedReferees).length}
+                                        </span>
+                                    </div>
+
+                                    <input
+                                        value={refereeSearch}
+                                        onChange={e => setRefereeSearch(e.target.value)}
+                                        placeholder="Szukaj sędziego..."
+                                        className="mb-3 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm"
+                                    />
+
+                                    {loadingReferees ? (
+                                        <p className="p-4 text-sm text-slate-500">
+                                            Ładowanie sędziów...
+                                        </p>
+                                    ) : referees.length === 0 ? (
+                                        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+                                            Brak aktywnych sędziów w ewidencji.
+                                        </div>
+                                    ) : refereeFunctions.length === 0 ? (
+                                        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+                                            Brak aktywnych funkcji sędziowskich. Dodaj je w module Sędziowie.
+                                        </div>
+                                    ) : (
+                                        <div className="overflow-hidden rounded-xl border border-slate-200">
+                                            {referees
+                                                .filter(referee =>
+                                                    `${referee.first_name} ${referee.last_name} ${referee.class || ""}`
+                                                        .toLowerCase()
+                                                        .includes(refereeSearch.toLowerCase())
+                                                )
+                                                .map(referee => {
+                                                    const config = selectedReferees[referee.id];
+                                                    const checked = !!config;
+
+                                                    return (
+                                                        <div
+                                                            key={referee.id}
+                                                            className={`border-b border-slate-100 p-4 last:border-b-0 ${
+                                                                checked ? "bg-blue-50/40" : "bg-white"
+                                                            }`}
+                                                        >
+                                                            <div className="flex items-start gap-3">
+                                                                <input
+                                                                    type="checkbox"
+                                                                    checked={checked}
+                                                                    onChange={() => toggleReferee(referee.id)}
+                                                                    className="mt-1 h-4 w-4 accent-slate-900"
+                                                                />
+
+                                                                <div className="min-w-0 flex-1">
+                                                                    <p className="text-sm font-semibold text-slate-900">
+                                                                        {referee.first_name} {referee.last_name}
+                                                                    </p>
+                                                                    <p className="mt-1 text-xs text-slate-500">
+                                                                        Klasa: {referee.class || "Nie określono"}
+                                                                    </p>
+
+                                                                    {checked && (
+                                                                        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                                                                            <label>
+                                                                                <span className="mb-1 block text-xs font-medium text-slate-600">
+                                                                                    Funkcja sędziowska *
+                                                                                </span>
+                                                                                <select
+                                                                                    required
+                                                                                    value={config.referee_function_id}
+                                                                                    onChange={e =>
+                                                                                        updateRefereeSelection(
+                                                                                            referee.id,
+                                                                                            "referee_function_id",
+                                                                                            e.target.value
+                                                                                        )
+                                                                                    }
+                                                                                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+                                                                                >
+                                                                                    <option value="">
+                                                                                        Wybierz funkcję
+                                                                                    </option>
+                                                                                    {refereeFunctions.map(fn => (
+                                                                                        <option key={fn.id} value={fn.id}>
+                                                                                            {fn.name}
+                                                                                        </option>
+                                                                                    ))}
+                                                                                </select>
+                                                                            </label>
+
+                                                                            <label className="flex items-center gap-2 self-end pb-2 text-sm text-slate-600">
+                                                                                <input
+                                                                                    type="checkbox"
+                                                                                    checked={!!config.show_on_first_page}
+                                                                                    onChange={e =>
+                                                                                        updateRefereeSelection(
+                                                                                            referee.id,
+                                                                                            "show_on_first_page",
+                                                                                            e.target.checked
+                                                                                        )
+                                                                                    }
+                                                                                    className="h-4 w-4 accent-slate-900"
+                                                                                />
+                                                                                Pokaż na pierwszej stronie dokumentów
+                                                                            </label>
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })}
+                                        </div>
                                     )}
                                 </section>
                             </div>

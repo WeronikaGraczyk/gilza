@@ -3,7 +3,7 @@ import {
     Search, ScanLine, Save, X, UserPlus, CheckCircle2,
     AlertCircle, RefreshCw, Target
 } from "lucide-react";
-
+import useModalEscape from "./hooks/use-modal-escape";
 const emptyPoper = {
     raw_time_ms: "",
     miss_count: 0,
@@ -51,6 +51,7 @@ export default function ScoreEntryModal({ token, event, onClose, onSaved }) {
 
     const scannerRef = useRef(null);
     const resultInputRef = useRef(null);
+    useModalEscape(true, onClose, !saving);
 
     const api = useCallback(async (url, options = {}) => {
         const response = await fetch(url, {
@@ -313,7 +314,7 @@ export default function ScoreEntryModal({ token, event, onClose, onSaved }) {
                     "Rejestracja została zapisana. Nie udało się jednoznacznie odnaleźć nowych kart. Sprawdź listę kart startowych."
                 );
             }
-        } catch (err) {
+    } catch (err) {
             setError(err.message);
         } finally {
             setSaving(false);

@@ -25,10 +25,7 @@ class LiveResultsController extends Controller
 
     public function show(Event $event): JsonResponse
     {
-        abort_unless(
-            $event->status === 'in_progress',
-            404
-        );
+        abort_unless($event->status === 'in_progress', 404);
 
         $competitions = EventCompetition::query()
             ->where('event_id', $event->id)
@@ -80,6 +77,7 @@ class LiveResultsController extends Controller
 
                     if ($hasResult) {
                         $finalTime = (int) $poper->final_time_ms;
+
                         $rawTime = $poper->raw_time_ms !== null
                             ? (int) $poper->raw_time_ms
                             : null;
@@ -122,34 +120,39 @@ class LiveResultsController extends Controller
                 ];
             });
 
+            // Do klasyfikacji trafiają wyłącznie kompletne wyniki.
             $classified = $starts->filter(function ($start) {
                 return $start['has_result'];
             });
 
+            // Sortowanie wyników.
             if ($type === 'poper') {
-                $classified = $classified->sortBy(function ($start) {
-                    return $start['final_time_ms'];
-                })->values();
+                $classified = $classified
+                    ->sortBy('final_time_ms')
+                    ->values();
             } else {
-                $classified = $classified->sort(function ($a, $b) {
-                    $pointsComparison = $b['points'] <=> $a['points'];
+                $classified = $classified
+                    ->sort(function ($a, $b) {
+                        $pointsComparison = $b['points'] <=> $a['points'];
 
-                    if ($pointsComparison !== 0) {
-                        return $pointsComparison;
-                    }
+                        if ($pointsComparison !== 0) {
+                            return $pointsComparison;
+                        }
 
-                    return $b['x10'] <=> $a['x10'];
-                })->values();
+                        return $b['x10'] <=> $a['x10'];
+                    })
+                    ->values();
             }
 
+            // Najlepszy czas dla konkurencji POPER.
             $bestTime = $type === 'poper' && $classified->isNotEmpty()
                 ? (int) $classified->first()['final_time_ms']
                 : null;
 
+            // Ustalanie miejsc z zachowaniem remisów.
             $previousKey = null;
             $previousPlace = 0;
 
-            // Zapisujemy miejsce bezpośrednio w elementach kolekcji.
             $classified = $classified->values()->map(
                 function ($item, $index) use (
                     &$previousKey,
@@ -181,24 +184,16 @@ class LiveResultsController extends Controller
                 }
             );
 
-            // Zawodnicy z wynikami są na początku w kolejności klasyfikacji.
-            // Starty bez wyniku pozostają na końcu listy.
-            $withoutResult = $starts->filter(function ($start) {
-                return !$start['has_result'];
-            });
-
-            $starts = $classified
-                ->concat($withoutResult)
-                ->values();
+            // Publicznie pokazujemy maksymalnie 10 sklasyfikowanych startów.
+            // Zawodnicy bez wyniku nie są zwracani przez API.
+            $topTen = $classified->take(10)->values();
 
             return [
                 'id' => $eventCompetition->id,
                 'name' => $name,
                 'type' => $type,
                 'series_count' => $eventCompetition->series_count,
-                'starts' => $starts->values(),
-                'classified_count' => $classified->count(),
-                'without_result_count' => $starts->where('has_result', false)->count(),
+                'starts' => $topTen,
             ];
         });
 

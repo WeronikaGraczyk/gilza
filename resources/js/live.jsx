@@ -1,16 +1,13 @@
+
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-    Activity,
     RefreshCw,
     Trophy,
-    Clock,
-    Target,
-    AlertCircle,
-    ExternalLink,
     Radio,
-    Users,
-    Timer,
+    Clock,
+    AlertCircle,
+    Medal,
 } from "lucide-react";
 
 function formatTime(ms) {
@@ -36,7 +33,9 @@ function LiveModule() {
     const [updatedAt, setUpdatedAt] = useState(null);
 
     const selectedCompetition = useMemo(
-        () => competitions.find(item => String(item.id) === String(competitionId)),
+        () => competitions.find(
+            item => String(item.id) === String(competitionId)
+        ),
         [competitions, competitionId]
     );
 
@@ -44,38 +43,51 @@ function LiveModule() {
         try {
             const response = await fetch("/api/live/events", {
                 headers: { Accept: "application/json" },
+                cache: "no-store",
             });
 
-            if (!response.ok) throw new Error("Nie udało się pobrać zawodów.");
+            if (!response.ok) {
+                throw new Error("Nie udało się pobrać zawodów.");
+            }
 
             const data = await response.json();
             const list = data.data || [];
 
             setEvents(list);
 
-            if (list.length && !eventId) {
-                setEventId(String(list[0].id));
-            }
+            setEventId(current => {
+                if (current && list.some(
+                    item => String(item.id) === String(current)
+                )) {
+                    return current;
+                }
+
+                return list.length ? String(list[0].id) : "";
+            });
         } catch (err) {
             setError(err.message);
         } finally {
             setLoading(false);
         }
-    }, [eventId]);
+    }, []);
 
     const loadResults = useCallback(async (silent = false) => {
         if (!eventId) {
             setCompetitions([]);
+            setCompetitionId("");
             return;
         }
 
         if (!silent) setRefreshing(true);
 
         try {
-            const response = await fetch(`/api/live/events/${eventId}`, {
-                headers: { Accept: "application/json" },
-                cache: "no-store",
-            });
+            const response = await fetch(
+                `/api/live/events/${eventId}`,
+                {
+                    headers: { Accept: "application/json" },
+                    cache: "no-store",
+                }
+            );
 
             if (!response.ok) {
                 throw new Error("Nie udało się pobrać wyników zawodów.");
@@ -88,22 +100,32 @@ function LiveModule() {
             setUpdatedAt(data.updated_at || null);
             setError("");
 
-            if (!list.some(item => String(item.id) === String(competitionId))) {
-                setCompetitionId(list.length ? String(list[0].id) : "");
-            }
+            setCompetitionId(current => {
+                if (current && list.some(
+                    item => String(item.id) === String(current)
+                )) {
+                    return current;
+                }
+
+                return list.length ? String(list[0].id) : "";
+            });
         } catch (err) {
             setError(err.message);
         } finally {
             setRefreshing(false);
         }
-    }, [eventId, competitionId]);
+    }, [eventId]);
 
     useEffect(() => {
         loadEvents();
     }, [loadEvents]);
 
     useEffect(() => {
-        if (!eventId) return;
+        if (!eventId) {
+            setCompetitions([]);
+            setCompetitionId("");
+            return;
+        }
 
         loadResults();
 
@@ -114,23 +136,54 @@ function LiveModule() {
         return () => window.clearInterval(interval);
     }, [eventId, loadResults]);
 
-    const starts = selectedCompetition?.starts || [];
-    const classified = starts
-        .filter(item => item.has_result)
-        .sort((a, b) => (a.place || 999999) - (b.place || 999999));
-
-    const withoutResult = starts.filter(item => !item.has_result);
-    const topTen = classified.slice(0, 10);
     const isPoper = selectedCompetition?.type === "poper";
 
-    const officialUrl = eventId
-        ? `/public/events/${eventId}/document`
-        : null;
+    const topTen = useMemo(() => {
+        return (selectedCompetition?.starts || [])
+            .filter(item => item.has_result)
+            .sort((a, b) => {
+                const placeA = a.place ?? 999999;
+                const placeB = b.place ?? 999999;
+                return placeA - placeB;
+            })
+            .slice(0, 10);
+    }, [selectedCompetition]);
+
+    const renderResult = item => {
+        if (isPoper) {
+            return (
+                <div className="flex flex-wrap gap-x-4 gap-y-1">
+                    <span className="font-mono text-lg font-black text-emerald-400">
+                        {formatTime(item.final_time_ms)}
+                    </span>
+                    <span className="text-sm text-slate-400">
+                        Kary: {formatTime(item.penalty_ms)}
+                    </span>
+                    {item.percentage !== null && item.percentage !== undefined && (
+                        <span className="text-sm font-bold text-sky-400">
+                            {Number(item.percentage).toFixed(2)}%
+                        </span>
+                    )}
+                </div>
+            );
+        }
+
+        return (
+            <div className="flex items-center gap-4">
+                <span className="text-xl font-black text-emerald-400">
+                    {item.points} pkt
+                </span>
+                <span className="text-sm font-semibold text-slate-300">
+                    X10: {item.x10}
+                </span>
+            </div>
+        );
+    };
 
     return (
         <main className="min-h-screen bg-slate-950 text-slate-100">
             <header className="border-b border-slate-800 bg-slate-900">
-                <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-5 sm:px-6">
+                <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-5 sm:px-6">
                     <div className="flex items-center gap-3">
                         <div className="rounded-xl bg-red-600 p-3">
                             <Radio size={25} />
@@ -145,14 +198,14 @@ function LiveModule() {
                         </div>
                     </div>
 
-                    <div className="flex items-center gap-2 rounded-full border border-red-500/30 bg-red-500/10 px-4 py-2 text-sm font-semibold text-red-400">
+                    <div className="flex items-center gap-2 rounded-full border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-400">
                         <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
                         LIVE · odświeżanie co 5 s
                     </div>
                 </div>
             </header>
 
-            <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
+            <div className="mx-auto max-w-6xl space-y-5 px-3 py-5 sm:px-6 sm:py-7">
                 {error && (
                     <div className="flex items-center gap-3 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
                         <AlertCircle size={20} />
@@ -160,29 +213,33 @@ function LiveModule() {
                     </div>
                 )}
 
-                <section className="grid gap-4 rounded-2xl border border-slate-800 bg-slate-900 p-5 md:grid-cols-[1fr_auto] md:items-end">
-                    <div>
-                        <label className="mb-2 block text-sm font-semibold text-slate-300">
-                            Wybierz zawody
-                        </label>
-                        <select
-                            value={eventId}
-                            onChange={event => {
-                                setEventId(event.target.value);
-                                setCompetitionId("");
-                            }}
-                            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none focus:border-red-500"
-                        >
-                            <option value="">Wybierz zawody</option>
-                            {events.map(event => (
-                                <option key={event.id} value={event.id}>
-                                    {event.name}
-                                    {event.start_date ? ` · ${formatDate(event.start_date)}` : ""}
-                                </option>
-                            ))}
-                        </select>
+                <section className="grid gap-4 rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:p-5 md:grid-cols-[1fr_auto] md:items-end">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <div>
+                            <label className="mb-2 block text-sm font-semibold text-slate-300">
+                                Zawody
+                            </label>
+                            <select
+                                value={eventId}
+                                onChange={event => {
+                                    setEventId(event.target.value);
+                                    setCompetitionId("");
+                                }}
+                                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-sm text-white outline-none focus:border-red-500"
+                            >
+                                <option value="">Wybierz zawody</option>
+                                {events.map(event => (
+                                    <option key={event.id} value={event.id}>
+                                        {event.name}
+                                        {event.start_date
+                                            ? ` · ${formatDate(event.start_date)}`
+                                            : ""}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
 
-                        <div className="mt-4">
+                        <div>
                             <label className="mb-2 block text-sm font-semibold text-slate-300">
                                 Konkurencja
                             </label>
@@ -190,117 +247,120 @@ function LiveModule() {
                                 value={competitionId}
                                 onChange={event => setCompetitionId(event.target.value)}
                                 disabled={!competitions.length}
-                                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none focus:border-red-500 disabled:opacity-50"
+                                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-sm text-white outline-none focus:border-red-500 disabled:opacity-50"
                             >
                                 <option value="">Wybierz konkurencję</option>
                                 {competitions.map(item => (
                                     <option key={item.id} value={item.id}>
-                                        {item.name} · {item.type === "poper" ? "POPER" : "Punktowa"}
+                                        {item.name}
                                     </option>
                                 ))}
                             </select>
                         </div>
                     </div>
 
-                    <div className="flex flex-wrap gap-2">
-                        <button
-                            type="button"
-                            onClick={() => loadResults()}
-                            disabled={!eventId || refreshing}
-                            className="flex items-center justify-center gap-2 rounded-xl border border-slate-700 px-4 py-3 text-sm font-semibold hover:bg-slate-800 disabled:opacity-50"
-                        >
-                            <RefreshCw size={17} className={refreshing ? "animate-spin" : ""} />
-                            Odśwież
-                        </button>
-
-                        {officialUrl && (
-                            <a
-                                href={officialUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="flex items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-3 text-sm font-semibold text-white hover:bg-red-500"
-                            >
-                                <ExternalLink size={17} />
-                                Komunikat oficjalny
-                            </a>
-                        )}
-                    </div>
+                    <button
+                        type="button"
+                        onClick={() => loadResults()}
+                        disabled={!eventId || refreshing}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 px-5 py-3 text-sm font-semibold transition hover:bg-slate-800 disabled:opacity-50 md:w-auto"
+                    >
+                        <RefreshCw
+                            size={17}
+                            className={refreshing ? "animate-spin" : ""}
+                        />
+                        Odśwież wyniki
+                    </button>
                 </section>
 
                 {loading ? (
                     <div className="rounded-2xl border border-slate-800 bg-slate-900 p-12 text-center text-slate-400">
-                        Ładowanie tablicy wyników...
+                        Ładowanie wyników...
                     </div>
                 ) : !eventId ? (
-                    <div className="rounded-2xl border border-slate-800 bg-slate-900 p-12 text-center">
+                    <div className="rounded-2xl border border-slate-800 bg-slate-900 p-10 text-center">
                         <Trophy className="mx-auto mb-4 text-slate-500" size={40} />
-                        <p className="text-lg font-semibold">Brak dostępnych zawodów.</p>
+                        <p className="text-lg font-semibold">
+                            Brak dostępnych zawodów LIVE.
+                        </p>
                     </div>
                 ) : !selectedCompetition ? (
-                    <div className="rounded-2xl border border-slate-800 bg-slate-900 p-12 text-center text-slate-400">
+                    <div className="rounded-2xl border border-slate-800 bg-slate-900 p-10 text-center text-slate-400">
                         Brak konkurencji w wybranych zawodach.
                     </div>
                 ) : (
-                    <>
-                        <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                            <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
-                                <div className="flex items-center gap-2 text-sm text-slate-400">
-                                    <Users size={17} /> Aktywne starty
-                                </div>
-                                <p className="mt-2 text-3xl font-black">
-                                    {starts.length}
-                                </p>
-                            </div>
-                            <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
-                                <div className="flex items-center gap-2 text-sm text-slate-400">
-                                    <Trophy size={17} /> Wyniki
-                                </div>
-                                <p className="mt-2 text-3xl font-black text-emerald-400">
-                                    {classified.length}
-                                </p>
-                            </div>
-                            <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
-                                <div className="flex items-center gap-2 text-sm text-slate-400">
-                                    <Target size={17} /> Bez wyniku
-                                </div>
-                                <p className="mt-2 text-3xl font-black text-amber-400">
-                                    {withoutResult.length}
-                                </p>
-                            </div>
-                            <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
-                                <div className="flex items-center gap-2 text-sm text-slate-400">
-                                    <Activity size={17} /> Rodzaj
-                                </div>
-                                <p className="mt-2 text-xl font-black">
-                                    {isPoper ? "POPER" : "Punktowa"}
-                                </p>
-                            </div>
-                        </section>
-
-                        <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
-                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 p-5">
+                    <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
+                        <div className="border-b border-slate-800 p-4 sm:p-5">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
                                 <div>
-                                    <h2 className="text-xl font-bold">
+                                    <h2 className="text-lg font-bold sm:text-xl">
                                         {selectedCompetition.name}
                                     </h2>
                                     <p className="mt-1 text-xs text-slate-400">
                                         {isPoper
-                                            ? "Klasyfikacja według najkrótszego czasu końcowego"
-                                            : "Klasyfikacja według punktów i liczby X10"}
+                                            ? "Klasyfikacja POPER"
+                                            : "Klasyfikacja punktowa"}
                                     </p>
                                 </div>
                                 <span className="rounded-lg bg-red-500/10 px-3 py-2 text-xs font-bold text-red-400">
                                     TOP 10
                                 </span>
                             </div>
+                        </div>
 
-                            {topTen.length === 0 ? (
-                                <p className="p-8 text-center text-slate-400">
-                                    Nie ma jeszcze wpisanych wyników.
+                        {topTen.length === 0 ? (
+                            <div className="p-10 text-center">
+                                <Medal className="mx-auto mb-3 text-slate-600" size={36} />
+                                <p className="font-semibold text-slate-300">
+                                    Wyniki nie są jeszcze dostępne.
                                 </p>
-                            ) : (
-                                <div className="overflow-x-auto">
-                                    <table className="w-full min-w-[620px] text-left">
+                                <p className="mt-1 text-sm text-slate-500">
+                                    Klasyfikacja pojawi się po zapisaniu wyników.
+                                </p>
+                            </div>
+                        ) : (
+                            <>
+                                {/* Widok mobilny */}
+                                <div className="divide-y divide-slate-800 sm:hidden">
+                                    {topTen.map((item, index) => (
+                                        <article
+                                            key={item.id}
+                                            className={`p-4 ${
+                                                index === 0 ? "bg-amber-500/5" : ""
+                                            }`}
+                                        >
+                                            <div className="flex items-start gap-3">
+                                                <span className={`flex h-10 min-w-10 items-center justify-center rounded-xl px-2 text-sm font-black ${
+                                                    item.place === 1
+                                                        ? "bg-amber-400 text-slate-950"
+                                                        : item.place === 2
+                                                            ? "bg-slate-300 text-slate-950"
+                                                            : item.place === 3
+                                                                ? "bg-orange-700 text-white"
+                                                                : "bg-slate-800 text-slate-300"
+                                                }`}>
+                                                    {item.place}
+                                                </span>
+
+                                                <div className="min-w-0 flex-1">
+                                                    <p className="break-words font-bold text-white">
+                                                        {item.first_name} {item.last_name}
+                                                    </p>
+                                                    <p className="mt-1 truncate text-xs text-slate-500">
+                                                        {item.club_name || "—"}
+                                                    </p>
+                                                    <div className="mt-3">
+                                                        {renderResult(item)}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </article>
+                                    ))}
+                                </div>
+
+                                {/* Widok komputerowy */}
+                                <div className="hidden sm:block">
+                                    <table className="w-full text-left">
                                         <thead className="bg-slate-950 text-xs uppercase text-slate-400">
                                             <tr>
                                                 <th className="px-5 py-4">Miejsce</th>
@@ -324,7 +384,9 @@ function LiveModule() {
                                             {topTen.map((item, index) => (
                                                 <tr
                                                     key={item.id}
-                                                    className={index === 0 ? "bg-amber-500/5" : "hover:bg-slate-800/50"}
+                                                    className={index === 0
+                                                        ? "bg-amber-500/5"
+                                                        : "hover:bg-slate-800/50"}
                                                 >
                                                     <td className="px-5 py-4">
                                                         <span className={`inline-flex h-9 min-w-9 items-center justify-center rounded-lg px-2 font-black ${
@@ -347,21 +409,21 @@ function LiveModule() {
                                                     </td>
                                                     {isPoper ? (
                                                         <>
-                                                            <td className="px-5 py-4 text-right font-mono text-lg font-bold text-emerald-400">
+                                                            <td className="px-5 py-4 text-right font-mono font-bold text-emerald-400">
                                                                 {formatTime(item.final_time_ms)}
                                                             </td>
                                                             <td className="px-5 py-4 text-right text-sm text-slate-300">
                                                                 {formatTime(item.penalty_ms)}
                                                             </td>
                                                             <td className="px-5 py-4 text-right font-bold text-sky-400">
-                                                                {item.percentage !== null
+                                                                {item.percentage !== null && item.percentage !== undefined
                                                                     ? `${Number(item.percentage).toFixed(2)}%`
                                                                     : "—"}
                                                             </td>
                                                         </>
                                                     ) : (
                                                         <>
-                                                            <td className="px-5 py-4 text-right text-xl font-black text-emerald-400">
+                                                            <td className="px-5 py-4 text-right text-lg font-black text-emerald-400">
                                                                 {item.points}
                                                             </td>
                                                             <td className="px-5 py-4 text-right font-semibold text-slate-300">
@@ -374,88 +436,16 @@ function LiveModule() {
                                         </tbody>
                                     </table>
                                 </div>
-                            )}
-                        </section>
-
-                        <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
-                            <div className="border-b border-slate-800 p-5">
-                                <h2 className="font-bold">Pozostali sklasyfikowani zawodnicy</h2>
-                            </div>
-                            {classified.length <= 10 ? (
-                                <p className="p-5 text-sm text-slate-400">
-                                    Wszyscy sklasyfikowani zawodnicy są pokazani w TOP 10.
-                                </p>
-                            ) : (
-                                <div className="divide-y divide-slate-800">
-                                    {classified.slice(10).map(item => (
-                                        <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
-                                            <div>
-                                                <span className="mr-3 font-bold text-slate-400">
-                                                    {item.place}.
-                                                </span>
-                                                <span className="font-semibold">
-                                                    {item.first_name} {item.last_name}
-                                                </span>
-                                                <span className="ml-2 text-xs text-slate-500">
-                                                    {item.club_name}
-                                                </span>
-                                            </div>
-                                            <span className="font-mono font-semibold text-slate-300">
-                                                {isPoper
-                                                    ? formatTime(item.final_time_ms)
-                                                    : `${item.points} pkt · X10 ${item.x10}`}
-                                            </span>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                        </section>
-
-                        <section className="overflow-hidden rounded-2xl border border-amber-500/20 bg-slate-900">
-                            <div className="flex items-center justify-between gap-3 border-b border-slate-800 p-5">
-                                <div>
-                                    <h2 className="font-bold text-amber-400">
-                                        Zawodnicy bez wyniku
-                                    </h2>
-                                    <p className="mt-1 text-xs text-slate-400">
-                                        Aktywne starty, dla których nie zapisano jeszcze kompletnego wyniku klasyfikacyjnego.
-                                    </p>
-                                </div>
-                                <span className="rounded-lg bg-amber-500/10 px-3 py-2 font-bold text-amber-400">
-                                    {withoutResult.length}
-                                </span>
-                            </div>
-
-                            {withoutResult.length === 0 ? (
-                                <p className="p-5 text-sm text-emerald-400">
-                                    Wszyscy zawodnicy mają wpisane wyniki.
-                                </p>
-                            ) : (
-                                <div className="grid gap-2 p-4 sm:grid-cols-2 lg:grid-cols-3">
-                                    {withoutResult.map(item => (
-                                        <div key={item.id} className="rounded-xl border border-slate-800 bg-slate-950 p-3">
-                                            <p className="font-semibold">
-                                                {item.first_name} {item.last_name}
-                                            </p>
-                                            <p className="mt-1 text-xs text-slate-500">
-                                                {item.club_name || "Brak klubu"}
-                                            </p>
-                                            <span className="mt-2 inline-block text-xs font-semibold text-amber-400">
-                                                Oczekuje na wynik
-                                            </span>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                        </section>
-                    </>
+                            </>
+                        )}
+                    </section>
                 )}
 
-                <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 py-5 text-xs text-slate-500">
-                    <span>Gilza · Publiczna tablica wyników</span>
+                <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 py-5 text-xs text-slate-500">
+                    <span>GILZA · Publiczna tablica wyników</span>
                     <span className="flex items-center gap-2">
                         <Clock size={14} />
-                        Ostatnia aktualizacja: {updatedAt
+                        Aktualizacja: {updatedAt
                             ? new Date(updatedAt).toLocaleTimeString("pl-PL")
                             : "—"}
                     </span>

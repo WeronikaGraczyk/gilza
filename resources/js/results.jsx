@@ -5,6 +5,7 @@ import {
     CheckCircle2, Clock, Target, X, Trophy, Medal,
     Printer, Crosshair, ChevronRight, ChevronUp, ChevronDown
 } from "lucide-react";
+import useModalEscape from "./hooks/use-modal-escape";
 
 export default function ResultsModule({ token, eventId: initialEventId }) {
     const [eventId, setEventId] = useState(initialEventId ? String(initialEventId) : "");
@@ -33,8 +34,43 @@ export default function ResultsModule({ token, eventId: initialEventId }) {
     const [diplomaCompetitions, setDiplomaCompetitions] = useState([]);
     const [printingDiplomas, setPrintingDiplomas] = useState(false);
 
+    const [manualOpen, setManualOpen] = useState(false);
+    const [manualOptions, setManualOptions] = useState({
+        competitions: [],
+        clubs: [],
+    });
+    const [manualOptionsLoading, setManualOptionsLoading] = useState(false);
+    const [manualSaving, setManualSaving] = useState(false);
+    const [manualMode, setManualMode] = useState("existing");
+    const [manualAthleteQuery, setManualAthleteQuery] = useState("");
+    const [manualAthletes, setManualAthletes] = useState([]);
+    const [manualAthletesLoading, setManualAthletesLoading] = useState(false);
+    const [manualSelectedAthlete, setManualSelectedAthlete] = useState(null);
+    const [manualCompetitionId, setManualCompetitionId] = useState("");
+    const [manualAthleteForm, setManualAthleteForm] = useState({
+        first_name: "",
+        last_name: "",
+        license_number: "",
+        club_id: "",
+    });
+
     const scannerRef = useRef(null);
     const resultInputRef = useRef(null);
+        useModalEscape(
+        manualOpen,
+        () => setManualOpen(false),
+        !manualSaving
+    );
+
+    useModalEscape(
+        Boolean(card),
+        () => {
+            setCard(null);
+            setError("");
+            setTimeout(() => scannerRef.current?.focus(), 50);
+        },
+        !saving
+    );
 
     const api = useCallback(async (url, options = {}) => {
         const response = await fetch(url, {
@@ -74,6 +110,54 @@ export default function ResultsModule({ token, eventId: initialEventId }) {
             setLoading(false);
         }
     }, [api, eventId]);
+
+
+const openManualEntry = async () => {
+    if (!eventId) {
+        setError("Najpierw wybierz zawody.");
+        return;
+    }
+
+    setError("");
+    setMessage("");
+    setManualOpen(true);
+    setManualOptionsLoading(true);
+    setManualMode("existing");
+    setManualSelectedAthlete(null);
+    setManualAthleteQuery("");
+    setManualAthletes([]);
+    setManualCompetitionId("");
+
+    try {
+        const response = await api(
+            `/api/events/${eventId}/manual-entry-options`
+        );
+
+        const competitions = response.competitions || [];
+
+        setManualOptions({
+            competitions,
+            clubs: response.clubs || [],
+        });
+
+        // Jeśli wybrana jest konkretna konkurencja,
+        // automatycznie ustaw ją w formularzu.
+        if (selectedCompetition) {
+            const matchingCompetition = competitions.find(
+                item => item.name === selectedCompetition
+            );
+
+            if (matchingCompetition) {
+                setManualCompetitionId(String(matchingCompetition.id));
+            }
+        }
+    } catch (err) {
+        setError(err.message);
+        setManualOpen(false);
+    } finally {
+        setManualOptionsLoading(false);
+    }
+};
 
     const loadTieGroups = useCallback(async () => {
         if (!eventId) {
@@ -206,6 +290,44 @@ export default function ResultsModule({ token, eventId: initialEventId }) {
     }, [loadTieGroups]);
 
     useEffect(() => {
+        if (
+            !manualOpen ||
+            manualMode !== "existing" ||
+            manualAthleteQuery.trim().length < 2
+        ) {
+            setManualAthletes([]);
+            return;
+        }
+
+        let cancelled = false;
+
+        const timer = setTimeout(async () => {
+            setManualAthletesLoading(true);
+
+            try {
+                const response = await api(
+                    `/api/athletes?q=${encodeURIComponent(
+                        manualAthleteQuery.trim()
+                    )}&active=true&per_page=10`
+                );
+
+                if (!cancelled) {
+                    setManualAthletes(response.data || []);
+                }
+            } catch (err) {
+                if (!cancelled) setError(err.message);
+            } finally {
+                if (!cancelled) setManualAthletesLoading(false);
+            }
+        }, 300);
+
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [api, manualOpen, manualMode, manualAthleteQuery]);
+
+    useEffect(() => {
         if (!eventId) {
             setDiplomaCompetitions([]);
             return;
@@ -228,22 +350,76 @@ export default function ResultsModule({ token, eventId: initialEventId }) {
         };
     }, [api, eventId, cards, tieGroups]);
 
-    // Escape zamyka modal. Podczas zapisu formularz pozostaje otwarty.
-    useEffect(() => {
-        if (!card) return;
+    async function saveManualEntry(e) {
+        e.preventDefault();
 
-        function handleEscape(e) {
-            if (e.key === "Escape" && !saving) {
-                e.preventDefault();
-                setCard(null);
-                setError("");
-                setTimeout(() => scannerRef.current?.focus(), 50);
-            }
+        if (!manualCompetitionId) {
+            setError("Wybierz konkurencję.");
+            return;
         }
 
-        window.addEventListener("keydown", handleEscape);
-        return () => window.removeEventListener("keydown", handleEscape);
-    }, [card, saving]);
+        if (manualMode === "existing" && !manualSelectedAthlete) {
+            setError("Wybierz zawodnika z listy.");
+            return;
+        }
+
+        if (
+            manualMode === "new" &&
+            !manualAthleteForm.club_id
+        ) {
+            setError("Wybierz klub zawodnika.");
+            return;
+        }
+
+        setManualSaving(true);
+        setError("");
+        setMessage("");
+
+        try {
+            const payload = {
+                event_competition_id: Number(manualCompetitionId),
+            };
+
+            if (manualMode === "existing") {
+                payload.athlete_id = Number(manualSelectedAthlete.id);
+            } else {
+                payload.athlete = {
+                    ...manualAthleteForm,
+                    club_id: Number(manualAthleteForm.club_id),
+                };
+            }
+
+            const response = await api(
+                `/api/events/${eventId}/manual-entries`,
+                {
+                    method: "POST",
+                    body: JSON.stringify(payload),
+                }
+            );
+
+            const cardResponse = await api(
+                `/api/scorecards/${encodeURIComponent(response.card_code)}`
+            );
+
+            setManualOpen(false);
+
+            await Promise.all([
+                loadCards(),
+                loadTieGroups(),
+            ]);
+
+            prepareCard(cardResponse.data);
+
+            setMessage(
+                response.message ||
+                "Start został dodany. Wpisz wynik."
+            );
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setManualSaving(false);
+        }
+    }
 
     function prepareCard(data, focusResult = true) {
         setCard(data);
@@ -583,15 +759,26 @@ export default function ResultsModule({ token, eventId: initialEventId }) {
                         </p>
                     </div>
 
-                    <button
-                        type="button"
-                        onClick={loadCards}
+                    <div className="flex flex-wrap gap-2">
+                        <button
+                            type="button"
+                            onClick={openManualEntry}
+                            className="flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-3 text-sm font-bold text-white transition hover:bg-emerald-600"
+                        >
+                            <Target size={17} />
+                            Dodaj zawodnika z wynikiem
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={loadCards}
                         disabled={loading}
                         className="flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-3 text-sm font-semibold text-white transition hover:bg-white/20 disabled:opacity-50"
                     >
                         <RefreshCw size={17} className={loading ? "animate-spin" : ""} />
                         Odśwież dane
-                    </button>
+                        </button>
+                    </div>
                 </div>
 
                 <div className="grid grid-cols-2 divide-x divide-white/10 border-t border-white/10 sm:grid-cols-4">
@@ -1099,6 +1286,271 @@ export default function ResultsModule({ token, eventId: initialEventId }) {
                     </div>
                 </div>
             </section>
+            {/* Modal ręcznego dodawania zawodnika */}
+            {manualOpen && (
+                <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-sm sm:p-6">
+                    <section className="max-h-[94vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white shadow-2xl">
+                        <div className="border-b border-slate-100 p-5 sm:p-6">
+                            <div className="flex items-start justify-between gap-3">
+                                <div>
+                                    <h3 className="text-xl font-extrabold text-slate-950">
+                                        Dodaj zawodnika z wynikiem
+                                    </h3>
+                                    <p className="mt-1 text-sm text-slate-500">
+                                        Ręczny start bez rozliczenia finansowego.
+                                    </p>
+                                </div>
+
+                                <button
+                                    type="button"
+                                    onClick={() => !manualSaving && setManualOpen(false)}
+                                    disabled={manualSaving}
+                                    className="rounded-xl border border-slate-200 p-2 text-slate-500 hover:bg-slate-100"
+                                >
+                                    <X size={20} />
+                                </button>
+                            </div>
+                        </div>
+
+                        <form onSubmit={saveManualEntry} className="space-y-5 p-5 sm:p-6">
+                            {manualOptionsLoading ? (
+                                <div className="py-8 text-center text-sm text-slate-500">
+                                    Ładowanie konkurencji i klubów...
+                                </div>
+                            ) : (
+                                <>
+                                    <div>
+                                        <label className="mb-2 block text-sm font-semibold text-slate-700">
+                                            Konkurencja
+                                        </label>
+
+                                        <select
+                                            required
+                                            value={manualCompetitionId}
+                                            onChange={e => setManualCompetitionId(e.target.value)}
+                                            className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+                                        >
+                                            <option value="">Wybierz konkurencję</option>
+                                            {manualOptions.competitions.map(item => (
+                                                <option key={item.id} value={item.id}>
+                                                    {item.name} {item.type === "poper" ? "(POPER)" : ""}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+
+                                    <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setManualMode("existing");
+                                                setManualSelectedAthlete(null);
+                                            }}
+                                            className={`rounded-lg px-3 py-2.5 text-sm font-bold ${
+                                                manualMode === "existing"
+                                                    ? "bg-white text-slate-950 shadow-sm"
+                                                    : "text-slate-500"
+                                            }`}
+                                        >
+                                            Istniejący zawodnik
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setManualMode("new");
+                                                setManualSelectedAthlete(null);
+                                            }}
+                                            className={`rounded-lg px-3 py-2.5 text-sm font-bold ${
+                                                manualMode === "new"
+                                                    ? "bg-white text-slate-950 shadow-sm"
+                                                    : "text-slate-500"
+                                            }`}
+                                        >
+                                            Nowy zawodnik
+                                        </button>
+                                    </div>
+
+                                    {manualMode === "existing" ? (
+                                        <div className="space-y-3">
+                                            {manualSelectedAthlete ? (
+                                                <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+                                                    <div className="flex items-start justify-between gap-3">
+                                                        <div>
+                                                            <p className="font-bold text-slate-900">
+                                                                {manualSelectedAthlete.first_name} {manualSelectedAthlete.last_name}
+                                                            </p>
+                                                            <p className="mt-1 text-xs text-slate-600">
+                                                                Licencja: {manualSelectedAthlete.license_number}
+                                                            </p>
+                                                            <p className="text-xs text-slate-600">
+                                                                {manualSelectedAthlete.club?.name || "Brak klubu"}
+                                                            </p>
+                                                        </div>
+
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setManualSelectedAthlete(null)}
+                                                            className="text-sm font-semibold text-blue-700"
+                                                        >
+                                                            Zmień
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <>
+                                                    <label className="block">
+                                                        <span className="mb-2 block text-sm font-semibold text-slate-700">
+                                                            Wyszukaj zawodnika
+                                                        </span>
+                                                        <input
+                                                            type="search"
+                                                            value={manualAthleteQuery}
+                                                            onChange={e => setManualAthleteQuery(e.target.value)}
+                                                            placeholder="Imię, nazwisko lub numer licencji..."
+                                                            className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+                                                        />
+                                                    </label>
+
+                                                    {manualAthletesLoading && (
+                                                        <p className="text-sm text-slate-500">
+                                                            Wyszukiwanie...
+                                                        </p>
+                                                    )}
+
+                                                    {manualAthletes.length > 0 && (
+                                                        <div className="max-h-56 space-y-2 overflow-y-auto rounded-xl border border-slate-200 p-2">
+                                                            {manualAthletes.map(athlete => (
+                                                                <button
+                                                                    key={athlete.id}
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        setManualSelectedAthlete(athlete);
+                                                                        setManualAthletes([]);
+                                                                    }}
+                                                                    className="w-full rounded-lg p-3 text-left transition hover:bg-blue-50"
+                                                                >
+                                                                    <p className="text-sm font-bold text-slate-900">
+                                                                        {athlete.first_name} {athlete.last_name}
+                                                                    </p>
+                                                                    <p className="mt-1 text-xs text-slate-500">
+                                                                        Lic. {athlete.license_number} · {athlete.club?.name || "Brak klubu"}
+                                                                    </p>
+                                                                </button>
+                                                            ))}
+                                                        </div>
+                                                    )}
+
+                                                    {manualAthleteQuery.trim().length >= 2 &&
+                                                        !manualAthletesLoading &&
+                                                        manualAthletes.length === 0 && (
+                                                            <p className="text-sm text-slate-500">
+                                                                Nie znaleziono zawodnika. Możesz utworzyć nowy profil.
+                                                            </p>
+                                                        )}
+                                                </>
+                                            )}
+                                        </div>
+                                    ) : (
+                                        <div className="grid gap-3 sm:grid-cols-2">
+                                            <label className="space-y-1">
+                                                <span className="text-sm font-semibold text-slate-700">Imię</span>
+                                                <input
+                                                    required
+                                                    maxLength={120}
+                                                    value={manualAthleteForm.first_name}
+                                                    onChange={e => setManualAthleteForm({
+                                                        ...manualAthleteForm,
+                                                        first_name: e.target.value,
+                                                    })}
+                                                    className="w-full rounded-xl border border-slate-300 px-3 py-3 outline-none focus:border-blue-500"
+                                                />
+                                            </label>
+
+                                            <label className="space-y-1">
+                                                <span className="text-sm font-semibold text-slate-700">Nazwisko</span>
+                                                <input
+                                                    required
+                                                    maxLength={120}
+                                                    value={manualAthleteForm.last_name}
+                                                    onChange={e => setManualAthleteForm({
+                                                        ...manualAthleteForm,
+                                                        last_name: e.target.value,
+                                                    })}
+                                                    className="w-full rounded-xl border border-slate-300 px-3 py-3 outline-none focus:border-blue-500"
+                                                />
+                                            </label>
+
+                                            <label className="space-y-1">
+                                                <span className="text-sm font-semibold text-slate-700">Numer licencji</span>
+                                                <input
+                                                    required
+                                                    maxLength={80}
+                                                    pattern="[A-Za-z0-9]+"
+                                                    value={manualAthleteForm.license_number}
+                                                    onChange={e => setManualAthleteForm({
+                                                        ...manualAthleteForm,
+                                                        license_number: e.target.value,
+                                                    })}
+                                                    className="w-full rounded-xl border border-slate-300 px-3 py-3 outline-none focus:border-blue-500"
+                                                />
+                                            </label>
+
+                                            <label className="space-y-1">
+                                                <span className="text-sm font-semibold text-slate-700">Klub</span>
+                                                <select
+                                                    required
+                                                    value={manualAthleteForm.club_id}
+                                                    onChange={e => setManualAthleteForm({
+                                                        ...manualAthleteForm,
+                                                        club_id: e.target.value,
+                                                    })}
+                                                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-3 outline-none focus:border-blue-500"
+                                                >
+                                                    <option value="">Wybierz klub</option>
+                                                    {manualOptions.clubs.map(club => (
+                                                        <option key={club.id} value={club.id}>
+                                                            {club.name}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </label>
+                                        </div>
+                                    )}
+
+                                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                                        Start zostanie zapisany bez płatności i bez alokacji. Po utworzeniu otworzy się formularz wpisywania wyniku.
+                                    </div>
+
+                                    <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
+                                        <button
+                                            type="button"
+                                            onClick={() => setManualOpen(false)}
+                                            disabled={manualSaving}
+                                            className="rounded-xl border border-slate-300 px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                                        >
+                                            Anuluj
+                                        </button>
+
+                                        <button
+                                            type="submit"
+                                            disabled={
+                                                manualSaving ||
+                                                !manualCompetitionId ||
+                                                (manualMode === "existing" && !manualSelectedAthlete)
+                                            }
+                                            className="rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                                        >
+                                            {manualSaving ? "Dodawanie..." : "Dodaj i wpisz wynik"}
+                                        </button>
+                                    </div>
+                                </>
+                            )}
+                        </form>
+                    </section>
+                </div>
+            )}
+
             {/* Modal edycji wyniku */}
             {card && (
                 <div

@@ -47,6 +47,7 @@ import PaymentsModule from "@/payments";
 import ReportsModule from "@/reports";
 import SettingsModule from "@/settings";
 import ClosureModule from "@/closure";
+import useModalEscape from "./hooks/use-modal-escape";
 
 const navigation = [
     {
@@ -254,6 +255,7 @@ function AthletesPage({ token }) {
     const [success, setSuccess] = useState("");
     const [warnings, setWarnings] = useState([]);
     const [modal, setModal] = useState(false);
+    useModalEscape(modal, () => setModal(false));
     const [editingId, setEditingId] = useState(null);
     const [historyAthlete, setHistoryAthlete] = useState(null);
     const [membershipHistory, setMembershipHistory] = useState([]);
@@ -593,6 +595,7 @@ function ClubsPage({ token, user }) {
     const [error, setError] = useState("");
     const [success, setSuccess] = useState("");
     const [modal, setModal] = useState(false);
+    useModalEscape(modal, () => setModal(false));
     const [editingId, setEditingId] = useState(null);
     const [form, setForm] = useState({
         name: "",

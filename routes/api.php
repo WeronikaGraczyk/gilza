@@ -353,3 +353,18 @@ Route::middleware([
         'dismissNotification',
     ]);
 });
+
+Route::middleware([
+    'auth:sanctum',
+    EnsureUserHasRole::class . ':admin,operator',
+])->group(function () {
+    Route::get('/events/{event}/manual-entry-options', [
+        \App\Http\Controllers\Api\ManualResultController::class,
+        'options',
+    ]);
+
+    Route::post('/events/{event}/manual-entries', [
+        \App\Http\Controllers\Api\ManualResultController::class,
+        'store',
+    ]);
+});

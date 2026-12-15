@@ -3,6 +3,7 @@ import {
     Search, RefreshCw, Plus, X, Wallet, Users,
     CalendarDays, AlertCircle, CheckCircle2, Settings, Pencil
 } from "lucide-react";
+import useModalEscape from "./hooks/use-modal-escape";
 
 const money = (cents) =>
     new Intl.NumberFormat("pl-PL", {
@@ -37,6 +38,15 @@ export default function ClubFeesModule({ token, user }) {
     const [message, setMessage] = useState("");
     const [selected, setSelected] = useState(null);
     const [showPayment, setShowPayment] = useState(false);
+    useModalEscape(
+    Boolean(selected && !showPayment),
+    () => setSelected(null)
+);
+
+useModalEscape(
+    Boolean(showPayment && selected),
+    () => setShowPayment(false)
+);
     const [feeTypeId, setFeeTypeId] = useState("");
     const [amount, setAmount] = useState("");
     const [paidAt, setPaidAt] = useState(today());

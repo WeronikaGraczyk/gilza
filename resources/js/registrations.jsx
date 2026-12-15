@@ -4,6 +4,7 @@ import {
     CheckCircle2, RotateCcw, ClipboardList, Wallet, ChevronDown,
     ChevronUp, History, Banknote, CheckSquare, Square, ArrowRightLeft, Printer
 } from "lucide-react";
+import useModalEscape from "./hooks/use-modal-escape";
 import ScorecardPrintButton from "@/scorecard-print";
 
 export default function RegistrationModule({ token, user, initialEventId }) {
@@ -29,7 +30,11 @@ export default function RegistrationModule({ token, user, initialEventId }) {
     const [transferTargetCompetitions, setTransferTargetCompetitions] = useState([]);
     const [transferReason, setTransferReason] = useState("");
     const [transferSaving, setTransferSaving] = useState(false);
-
+useModalEscape(
+    Boolean(transferDialog),
+    () => setTransferDialog(null),
+    !transferSaving
+);
     const [search, setSearch] = useState("");
     const [selectedStarts, setSelectedStarts] = useState({});
     const [expandedHistory, setExpandedHistory] = useState({});
