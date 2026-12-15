@@ -15,3 +15,7 @@ Route::get('/public/events/{event}/document/versions/{version}', [\App\Http\Cont
 Route::get('/live', function () {
     return view('live');
 });
+
+Route::get('/komunikaty', function () {
+    return view('announcements');
+});

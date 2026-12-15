@@ -31,6 +31,39 @@ class EventDocumentController extends Controller
         ]);
     }
 
+public function publicAnnouncements()
+{
+    $versions = \App\Models\EventDocumentVersion::query()
+        ->with('event')
+        ->whereNotNull('published_at')
+        ->orderByDesc('published_at')
+        ->orderByDesc('id')
+        ->get();
+
+    $items = $versions
+        ->filter(fn ($version) => $version->event !== null)
+        ->map(function ($version) {
+            $event = $version->event;
+
+            return [
+                'id' => $version->id,
+                'event_id' => $event->id,
+                'event_name' => $event->name,
+                'event_date' => $event->start_date?->format('Y-m-d'),
+                'published_at' => $version->published_at->toIso8601String(),
+                'version' => $version->version,
+                'pdf_url' => url(
+                    "/public/events/{$event->id}/document/versions/{$version->version}"
+                ),
+            ];
+        })
+        ->values();
+
+    return response()->json([
+        'data' => $items,
+    ]);
+}
+
     public function saveSettings(Request $request, Event $event)
     {
         $validated = $request->validate([

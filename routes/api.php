@@ -368,3 +368,9 @@ Route::middleware([
         'store',
     ]);
 });
+
+// PUBLICZNE ARCHIWUM KOMUNIKATÓW - BEZ LOGOWANIA
+Route::get('/public/announcements', [
+    \App\Http\Controllers\Api\EventDocumentController::class,
+    'publicAnnouncements',
+]);

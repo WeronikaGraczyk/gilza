@@ -262,6 +262,34 @@ function AthletesPage({ token }) {
     const [historyLoading, setHistoryLoading] = useState(false);
     const [historyError, setHistoryError] = useState("");
 
+const [hasPublicAnnouncements, setHasPublicAnnouncements] = useState(false);
+
+useEffect(() => {
+    let cancelled = false;
+
+    fetch("/api/public/announcements", {
+        headers: { Accept: "application/json" },
+    })
+        .then(response => {
+            if (!response.ok) throw new Error("Nie udało się pobrać komunikatów");
+            return response.json();
+        })
+        .then(data => {
+            if (!cancelled) {
+                setHasPublicAnnouncements(
+                    Array.isArray(data.data) && data.data.length > 0
+                );
+            }
+        })
+        .catch(() => {
+            if (!cancelled) setHasPublicAnnouncements(false);
+        });
+
+    return () => {
+        cancelled = true;
+    };
+}, []);
+
     const emptyForm = {
         first_name: "",
         last_name: "",
@@ -1555,6 +1583,19 @@ function LoginScreen({ onLogin, error, loading }) {
                         <Target size={29} />
                     </div>
                     <h1 className="mt-4 text-2xl font-bold tracking-tight text-slate-950">GILZA</h1>
+                    
+{hasPublicAnnouncements && (
+    <div className="mt-6 text-center">
+        <a
+            href="/komunikaty"
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:border-slate-400 hover:bg-slate-50"
+        >
+            Komunikaty zawodów
+            <span aria-hidden="true">→</span>
+        </a>
+    </div>
+)}
+
                     <p className="mt-1 text-sm text-slate-500">System obsługi zawodów strzeleckich</p>
                 </div>
 
