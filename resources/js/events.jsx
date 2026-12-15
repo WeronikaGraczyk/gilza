@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useState } from "react";
-import ScoreEntryModal from "@/score-entry-modal";
 import {
     Search, Plus, Pencil, RefreshCw, X, CalendarDays,
     MapPin, Trophy, Users, CheckCircle2, Clock,
@@ -27,7 +26,7 @@ const eventStatus = {
     completed: ["Zakończone", "bg-emerald-50 text-emerald-700"],
 };
 
-export default function EventModule({ token, user }) {
+export default function EventModule({ token, user, onOpenResults, onOpenRegistration }) {
     const isAdmin = user?.role === "admin";
     const [events, setEvents] = useState([]);
     const [competitions, setCompetitions] = useState([]);
@@ -44,7 +43,6 @@ export default function EventModule({ token, user }) {
     const [selected, setSelected] = useState({});
     const [expanded, setExpanded] = useState(null);
     const [details, setDetails] = useState(null);
-    const [scoringEvent, setScoringEvent] = useState(null);
 
     const api = useCallback(async (url, options = {}) => {
         const response = await fetch(url, {
@@ -437,12 +435,15 @@ export default function EventModule({ token, user }) {
 
                                     <div className="flex flex-wrap items-center gap-2">
                                         {event.status !== "completed" && (
-                                            <button
-                                                onClick={() => setScoringEvent(event)}
+                                            <>
+<button
+                                                onClick={() => onOpenResults?.(event)}
                                                 className="rounded-lg bg-slate-950 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800"
                                             >
                                                 Wpisz wyniki
                                             </button>
+<button type="button" onClick={() => onOpenRegistration?.(event)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Rejestracja</button>
+</>
                                         )}
 
                                         <button
@@ -548,18 +549,6 @@ export default function EventModule({ token, user }) {
                     Wyświetlone zawody: {events.length}
                 </div>
             </section>
-
-            {scoringEvent && (
-                <ScoreEntryModal
-                    token={token}
-                    event={scoringEvent}
-                    onClose={() => setScoringEvent(null)}
-                    onSaved={(text) => {
-                        setMessage(text);
-                        loadData();
-                    }}
-                />
-            )}
 
             {showForm && (
                 <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/50 p-4 sm:p-8">
@@ -775,3 +764,5 @@ export default function EventModule({ token, user }) {
         </div>
     );
 }
+
+

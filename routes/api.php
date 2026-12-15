@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\AdminUserController;
 use App\Http\Middleware\EnsureUserHasRole;
+use App\Http\Controllers\Api\DashboardController;
 
 // Informacje o zalogowanym użytkowniku
 Route::get('/user', function (Request $request) {
@@ -323,3 +324,32 @@ Route::get('/live/events/{event}', [
     'show'
 ]);
 
+
+// ROZSTRZYGANIE REMISÓW W WYNIKACH - ADMINISTRATOR I OPERATOR
+Route::middleware([
+    'auth:sanctum',
+    \App\Http\Middleware\EnsureUserHasRole::class . ':admin,operator',
+])->group(function () {
+    Route::get('/events/{event}/results/tie-groups', [
+        \App\Http\Controllers\Api\EventDocumentController::class,
+        'resultsTieGroups'
+    ]);
+
+    Route::put('/events/{event}/results/tie-order', [
+        \App\Http\Controllers\Api\EventDocumentController::class,
+        'saveResultsTieOrder'
+    ]);
+});
+
+// PULPIT – administrator i operator
+Route::middleware([
+    'auth:sanctum',
+    EnsureUserHasRole::class . ':admin,operator',
+])->prefix('dashboard')->group(function () {
+    Route::get('/', [DashboardController::class, 'index']);
+    Route::get('/search', [DashboardController::class, 'search']);
+    Route::post('/notifications/{key}/dismiss', [
+        DashboardController::class,
+        'dismissNotification',
+    ]);
+});

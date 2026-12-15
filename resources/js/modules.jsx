@@ -1607,13 +1607,13 @@ export default function DataModule(props) {
         return <EventDocumentsModule token={props.token} user={props.user} />;
     }
     if (props.page === "Zawody") {
-        return <EventsPage token={props.token} user={props.user} />;
+        return <EventsPage {...props} />;
     }
     if (props.page === "Wyniki") {
-        return <ResultsModule token={props.token} user={props.user} />;
+        return <ResultsModule token={props.token} user={props.user} eventId={props.selectedEventId} />;
     }
     if (props.page === "Rejestracja") {
-        return <RegistrationModule token={props.token} user={props.user} />;
+        return <RegistrationModule token={props.token} user={props.user} initialEventId={props.selectedEventId} />;
     }
     if (props.page === "Konkurencje") {
         return <CompetitionModule token={props.token} user={props.user} />;
@@ -1624,5 +1624,6 @@ export default function DataModule(props) {
 
     return <DataModuleContent {...props} />;
 }
+
 
 

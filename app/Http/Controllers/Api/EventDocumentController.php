@@ -188,27 +188,40 @@ class EventDocumentController extends Controller
     /**
      * Dane klasyfikacji dostępne do wystawienia dyplomów.
      */
+    /**
+     * Dane klasyfikacji dostępne do wystawienia dyplomów.
+     */
     public function diplomaData(Event $event)
     {
-        abort_unless(
-            $event->status === 'completed',
-            422,
-            'Dyplomy można wystawiać dopiero po zakończeniu zawodów.'
-        );
-
         $data = $this->buildDocumentData($event);
-
-        $unresolvedStartIds = collect($this->buildTieGroups($data['competitions']))
-            ->filter(fn ($group) => !$group['resolved'])
-            ->flatMap(fn ($group) => collect($group['rows'])->pluck('start_id'))
-            ->map(fn ($id) => (int) $id)
-            ->all();
+        $tieGroups = $this->buildTieGroups($data['competitions']);
 
         $competitions = collect($data['competitions'])
-            ->map(function ($competition) use ($unresolvedStartIds) {
+            ->map(function ($competition) use ($tieGroups) {
+                $complete = $this->competitionResultsComplete($competition);
+
+                $unresolvedPodiumTie = collect($tieGroups)->contains(
+                    fn ($group) =>
+                        (int) $group['competition_id'] === (int) $competition['id']
+                        && !$group['resolved']
+                        && (int) $group['place'] <= 3
+                );
+
+                $unresolvedStartIds = collect($tieGroups)
+                    ->filter(fn ($group) =>
+                        (int) $group['competition_id'] === (int) $competition['id']
+                        && !$group['resolved']
+                        && (int) $group['place'] <= 3
+                    )
+                    ->flatMap(fn ($group) => collect($group['rows'])->pluck('start_id'))
+                    ->map(fn ($id) => (int) $id)
+                    ->all();
+
                 $rows = collect($competition['rows'])
                     ->filter(fn ($row) =>
-                        ($row['status'] ?? null) === 'active'
+                        $complete
+                        && !$unresolvedPodiumTie
+                        && ($row['status'] ?? null) === 'active'
                         && in_array((int) ($row['place'] ?? 0), [1, 2, 3], true)
                         && !in_array((int) $row['start_id'], $unresolvedStartIds, true)
                     )
@@ -227,6 +240,9 @@ class EventDocumentController extends Controller
                     'id' => (int) $competition['id'],
                     'name' => $competition['name'],
                     'type' => $competition['type'],
+                    'results_complete' => $complete,
+                    'unresolved_podium_tie' => $unresolvedPodiumTie,
+                    'ready_for_diplomas' => $complete && !$unresolvedPodiumTie,
                     'rows' => $rows,
                 ];
             })
@@ -241,25 +257,17 @@ class EventDocumentController extends Controller
                 'start_date' => $event->start_date,
                 'end_date' => $event->end_date,
                 'organizer_name' => $event->organizer_name,
+                'status' => $event->status,
             ],
             'competitions' => $competitions,
         ]);
     }
 
     /**
-     * Generowanie jednego lub wielu dyplomów PDF.
-     */
-    /**
-     * Generowanie dyplomów: miejsca I-III w jednej lub wszystkich konkurencjach.
+     * Generowanie dyplomów: miejsca I-III w jednej lub wszystkich gotowych konkurencjach.
      */
     public function diplomaPdf(Request $request, Event $event)
     {
-        abort_unless(
-            $event->status === 'completed',
-            422,
-            'Dyplomy można wystawiać dopiero po zakończeniu zawodów.'
-        );
-
         $validated = $request->validate([
             'competition_id' => ['nullable', 'integer', 'required_without:all_competitions'],
             'all_competitions' => ['nullable', 'boolean'],
@@ -272,12 +280,7 @@ class EventDocumentController extends Controller
         }
 
         $data = $this->buildDocumentData($event);
-
-        $unresolvedStartIds = collect($this->buildTieGroups($data['competitions']))
-            ->filter(fn ($group) => !$group['resolved'])
-            ->flatMap(fn ($group) => collect($group['rows'])->pluck('start_id'))
-            ->map(fn ($id) => (int) $id)
-            ->all();
+        $tieGroups = $this->buildTieGroups($data['competitions']);
 
         $competitions = collect($data['competitions']);
 
@@ -293,9 +296,40 @@ class EventDocumentController extends Controller
             );
         }
 
+        $notReady = $competitions->filter(function ($competition) use ($tieGroups) {
+            if (!$this->competitionResultsComplete($competition)) {
+                return true;
+            }
+
+            return collect($tieGroups)->contains(
+                fn ($group) =>
+                    (int) $group['competition_id'] === (int) $competition['id']
+                    && !$group['resolved']
+                    && (int) $group['place'] <= 3
+            );
+        });
+
+        abort_if(
+            $notReady->isNotEmpty(),
+            422,
+            $allCompetitions
+                ? 'Nie można wydrukować wszystkich dyplomów. Co najmniej jedna konkurencja nie ma kompletu wyników albo nierozstrzygnięty remis wpływa na podium.'
+                : 'Ta konkurencja nie jest jeszcze gotowa do wydrukowania dyplomów. Sprawdź kompletność wyników i rozstrzygnij remisy na podium.'
+        );
+
         $diplomas = [];
 
         foreach ($competitions as $competition) {
+            $unresolvedStartIds = collect($tieGroups)
+                ->filter(fn ($group) =>
+                    (int) $group['competition_id'] === (int) $competition['id']
+                    && !$group['resolved']
+                    && (int) $group['place'] <= 3
+                )
+                ->flatMap(fn ($group) => collect($group['rows'])->pluck('start_id'))
+                ->map(fn ($id) => (int) $id)
+                ->all();
+
             $rows = collect($competition['rows'])
                 ->filter(fn ($row) =>
                     ($row['status'] ?? null) === 'active'
@@ -400,6 +434,142 @@ class EventDocumentController extends Controller
     }
 
 
+    /**
+     * Remisy wpływające na pierwszą szóstkę w module Wyniki.
+     * Dostęp: administrator i operator.
+     */
+    /**
+     * Remisy wpływające na TOP 6 w module Wyniki.
+     * Konkurencja musi mieć komplet wyników.
+     */
+    public function resultsTieGroups(Event $event)
+    {
+        $data = $this->buildDocumentData($event);
+
+        $completeCompetitionIds = collect($data['competitions'])
+            ->filter(fn ($competition) => $this->competitionResultsComplete($competition))
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        $groups = array_values(array_filter(
+            $this->buildTieGroups($data['competitions']),
+            fn ($group) =>
+                in_array((int) $group['competition_id'], $completeCompetitionIds, true)
+                && (int) $group['place'] <= 6
+        ));
+
+        return response()->json([
+            'groups' => $groups,
+        ]);
+    }
+
+    /**
+     * Zapis ręcznej kolejności remisu wpływającego na TOP 6.
+     */
+    public function saveResultsTieOrder(Request $request, Event $event)
+    {
+        $validated = $request->validate([
+            'competition_id' => ['required', 'integer'],
+            'start_ids' => ['required', 'array', 'min:2'],
+            'start_ids.*' => ['required', 'integer', 'distinct'],
+        ]);
+
+        $eventCompetition = $event->eventCompetitions()
+            ->whereKey($validated['competition_id'])
+            ->firstOrFail();
+
+        $data = $this->buildDocumentData($event);
+
+        $competitionData = collect($data['competitions'])
+            ->first(fn ($item) => (int) $item['id'] === (int) $eventCompetition->id);
+
+        if (!$competitionData || !$this->competitionResultsComplete($competitionData)) {
+            return response()->json([
+                'message' => 'Nie można rozstrzygnąć remisu. Konkurencja nie ma jeszcze kompletu wyników.',
+            ], 422);
+        }
+
+        $groups = array_values(array_filter(
+            $this->buildTieGroups($data['competitions']),
+            fn ($group) =>
+                (int) $group['competition_id'] === (int) $eventCompetition->id
+                && (int) $group['place'] <= 6
+        ));
+
+        $submittedIds = array_map('intval', $validated['start_ids']);
+        sort($submittedIds);
+
+        $matchingGroup = null;
+
+        foreach ($groups as $group) {
+            $groupIds = array_map(
+                fn ($row) => (int) $row['start_id'],
+                $group['rows']
+            );
+
+            sort($groupIds);
+
+            if ($groupIds === $submittedIds) {
+                $matchingGroup = $group;
+                break;
+            }
+        }
+
+        if (!$matchingGroup) {
+            return response()->json([
+                'message' => 'Ten remis nie wpływa na pierwszą szóstkę albo lista zawodników jest nieaktualna.',
+            ], 422);
+        }
+
+        DB::transaction(function () use ($matchingGroup, $validated, $event) {
+            $type = $matchingGroup['type'];
+            $competitionId = (int) $matchingGroup['competition_id'];
+
+            foreach ($validated['start_ids'] as $index => $startId) {
+                $start = EventStart::query()
+                    ->whereKey((int) $startId)
+                    ->where('event_competition_id', $competitionId)
+                    ->whereHas('eventCompetition', function ($query) use ($event) {
+                        $query->where('event_id', $event->id);
+                    })
+                    ->first();
+
+                if (!$start) {
+                    throw new \RuntimeException(
+                        'Start nie należy do tej konkurencji i tych zawodów.'
+                    );
+                }
+
+                $result = $type === 'poper'
+                    ? $start->poperResult
+                    : $start->result;
+
+                if (!$result) {
+                    throw new \RuntimeException(
+                        'Nie znaleziono wyniku zawodnika.'
+                    );
+                }
+
+                $result->manual_order = $index + 1;
+                $result->save();
+            }
+        });
+
+        $freshData = $this->buildDocumentData($event);
+
+        $freshGroups = array_values(array_filter(
+            $this->buildTieGroups($freshData['competitions']),
+            fn ($group) =>
+                (int) $group['competition_id'] === (int) $eventCompetition->id
+                && (int) $group['place'] <= 6
+        ));
+
+        return response()->json([
+            'message' => 'Kolejność remisu została zapisana.',
+            'groups' => $freshGroups,
+        ]);
+    }
     public function classification(Event $event)
     {
         if ($event->status !== 'completed') {
@@ -845,6 +1015,40 @@ class EventDocumentController extends Controller
         return $data;
     }
 
+    /**
+     * Sprawdza, czy wszystkie aktywne starty konkurencji mają kompletne wyniki.
+     */
+    private function competitionResultsComplete(array $competition): bool
+    {
+        $activeRows = array_values(array_filter(
+            $competition['rows'] ?? [],
+            fn ($row) => ($row['status'] ?? null) === 'active'
+        ));
+
+        if (count($activeRows) === 0) {
+            return false;
+        }
+
+        $type = $competition['type'] ?? 'standard';
+
+        foreach ($activeRows as $row) {
+            if ($type === 'poper') {
+                if (($row['final_time_ms'] ?? null) === null) {
+                    return false;
+                }
+
+                continue;
+            }
+
+            if (
+                ($row['total_points'] ?? null) === null
+            ) {
+                return false;
+            }
+        }
+
+        return true;
+    }
     private function buildDocumentData(Event $event): array
     {
         $event->load([

@@ -27,6 +27,13 @@ import {
     X,
     RefreshCw,
     Wallet,
+    Menu,
+    CheckCircle2,
+    AlertCircle,
+    CalendarClock,
+    MapPin,
+    Clock,
+    UserCircle,
 } from "lucide-react";
 import { createRoot } from "react-dom/client";
 
@@ -75,62 +82,113 @@ const navigation = [
     },
 ];
 
-function Sidebar({ user, page, setPage, onLogout }) {
+function Sidebar({ user, page, setPage, onLogout, mobileOpen = false, onClose }) {
     return (
-        <aside className="fixed inset-y-0 left-0 z-30 flex w-64 flex-col border-r border-slate-200 bg-white">
-            <div className="flex h-[76px] items-center gap-3 border-b border-slate-200 px-6">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-950 text-white">
-                    <Target size={23} strokeWidth={2.2} />
-                </div>
-                <div>
-                    <div className="text-xl font-bold tracking-tight text-slate-950">GILZA</div>
-                    <div className="text-[10px] font-medium uppercase tracking-[0.18em] text-slate-400">System zawodów</div>
-                </div>
-            </div>
+        <>
+            {mobileOpen && (
+                <button
+                    type="button"
+                    aria-label="Zamknij menu"
+                    onClick={onClose}
+                    className="fixed inset-0 z-30 bg-slate-950/40 md:hidden"
+                />
+            )}
 
-            <nav className="flex-1 space-y-7 overflow-y-auto px-4 py-6">
-                {navigation.map(group => (
-                    <div key={group.title}>
-                        <p className="mb-3 px-3 text-[10px] font-bold tracking-[0.16em] text-slate-400">{group.title}</p>
-                        <div className="space-y-1">
-                            {group.items.filter(item => !item.adminOnly || user?.role === "admin").map(item => {
-                                const Icon = item.icon;
-                                const selected = page === item.label;
-                                return (
-                                    <button
-                                        key={item.label}
-                                        onClick={() => setPage(item.label)}
-                                        className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium transition ${
-                                            selected ? "bg-slate-950 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"
-                                        }`}
-                                    >
-                                        <Icon size={17} strokeWidth={1.8} />
-                                        {item.label}
-                                    </button>
-                                );
-                            })}
+            <aside className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-slate-200 bg-white transition-transform duration-200 ${
+                mobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
+            }`}>
+                <div className="flex h-[76px] items-center justify-between border-b border-slate-200 px-6">
+                    <div className="flex items-center gap-3">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-950 text-white">
+                            <Target size={23} strokeWidth={2.2} />
+                        </div>
+                        <div>
+                            <div className="text-xl font-bold tracking-tight text-slate-950">GILZA</div>
+                            <div className="text-[10px] font-medium uppercase tracking-[0.18em] text-slate-400">
+                                System zawodów
+                            </div>
                         </div>
                     </div>
-                ))}
-            </nav>
 
-            <div className="border-t border-slate-200 p-4">
-                <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-200 text-sm font-bold text-slate-700">
-                        {(user?.name || "U").charAt(0).toUpperCase()}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold text-slate-900">{user?.name || "Użytkownik"}</p>
-                        <p className="text-xs text-slate-500">{user?.role === "admin" ? "Administrator" : "Operator"}</p>
-                    </div>
-                    <button onClick={onLogout} title="Wyloguj się" className="rounded-lg p-2 text-slate-500 hover:bg-slate-200 hover:text-slate-900">
-                        <LogOut size={17} />
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 md:hidden"
+                        aria-label="Zamknij menu"
+                    >
+                        <X size={19} />
                     </button>
                 </div>
-            </div>
-        </aside>
+
+                <nav className="flex-1 space-y-7 overflow-y-auto px-4 py-6">
+                    {navigation.map(group => (
+                        <div key={group.title}>
+                            <p className="mb-3 px-3 text-[10px] font-bold tracking-[0.16em] text-slate-400">
+                                {group.title}
+                            </p>
+
+                            <div className="space-y-1">
+                                {group.items
+                                    .filter(item => !item.adminOnly || user?.role === "admin")
+                                    .map(item => {
+                                        const Icon = item.icon;
+                                        const selected = page === item.label;
+
+                                        return (
+                                            <button
+                                                key={item.label}
+                                                type="button"
+                                                onClick={() => {
+                                                    setPage(item.label);
+                                                    onClose?.();
+                                                }}
+                                                className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium transition ${
+                                                    selected
+                                                        ? "bg-slate-950 text-white shadow-sm"
+                                                        : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"
+                                                }`}
+                                            >
+                                                <Icon size={17} strokeWidth={1.8} />
+                                                {item.label}
+                                            </button>
+                                        );
+                                    })}
+                            </div>
+                        </div>
+                    ))}
+                </nav>
+
+                <div className="border-t border-slate-200 p-4">
+                    <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-200 text-sm font-bold text-slate-700">
+                            {(user?.name || "U").charAt(0).toUpperCase()}
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-semibold text-slate-900">
+                                {user?.name || "Użytkownik"}
+                            </p>
+                            <p className="text-xs text-slate-500">
+                                {user?.role === "admin" ? "Administrator" : "Operator"}
+                            </p>
+                        </div>
+
+                        <button
+                            type="button"
+                            onClick={onLogout}
+                            title="Wyloguj się"
+                            aria-label="Wyloguj się"
+                            className="rounded-lg p-2 text-slate-500 hover:bg-slate-200 hover:text-slate-900"
+                        >
+                            <LogOut size={17} />
+                        </button>
+                    </div>
+                </div>
+            </aside>
+        </>
     );
 }
+
 function StatCard({ title, value, description, icon: Icon }) {
     return (
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -750,236 +808,732 @@ function ClubsPage({ token, user }) {
         </div>
     );
 }
+
 function Dashboard({ user, onLogout, page, onNavigate, token }) {
+    const [selectedEventId, setSelectedEventId] = useState("");
+    const [dashboardData, setDashboardData] = useState(null);
+    const [dashboardLoading, setDashboardLoading] = useState(true);
+    const [dashboardError, setDashboardError] = useState("");
+    const [refreshKey, setRefreshKey] = useState(0);
+
+    const [mobileOpen, setMobileOpen] = useState(false);
+    const [userMenuOpen, setUserMenuOpen] = useState(false);
+    const [notificationsOpen, setNotificationsOpen] = useState(false);
+
+    const [searchQuery, setSearchQuery] = useState("");
+    const [searchResults, setSearchResults] = useState([]);
+    const [searchLoading, setSearchLoading] = useState(false);
+    const [searchOpen, setSearchOpen] = useState(false);
+
+    const [dismissingKey, setDismissingKey] = useState(null);
+
+    const loadDashboard = async () => {
+        setDashboardLoading(true);
+        setDashboardError("");
+
+        try {
+            const data = await apiRequest("/api/dashboard", token);
+            setDashboardData(data);
+        } catch (error) {
+            setDashboardError(error.message || "Nie udało się pobrać danych pulpitu.");
+        } finally {
+            setDashboardLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        if (page === "Pulpit") {
+            loadDashboard();
+        }
+    }, [page, token, refreshKey]);
+
+    useEffect(() => {
+        if (!searchQuery.trim()) {
+            setSearchResults([]);
+            setSearchLoading(false);
+            return;
+        }
+
+        const timeout = setTimeout(async () => {
+            setSearchLoading(true);
+
+            try {
+                const data = await apiRequest(
+                    `/api/dashboard/search?q=${encodeURIComponent(searchQuery.trim())}`,
+                    token
+                );
+
+                setSearchResults(data.results || []);
+            } catch {
+                setSearchResults([]);
+            } finally {
+                setSearchLoading(false);
+            }
+        }, 300);
+
+        return () => clearTimeout(timeout);
+    }, [searchQuery, token]);
+
+    const formatDate = (value) => {
+        if (!value) return "—";
+
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return "—";
+
+        return date.toLocaleDateString("pl-PL", {
+            day: "2-digit",
+            month: "long",
+            year: "numeric",
+        });
+    };
+
+    const formatDateTime = (value) => {
+        if (!value) return "";
+
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return "";
+
+        return date.toLocaleString("pl-PL", {
+            day: "2-digit",
+            month: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+        });
+    };
+
+    const formatMoney = (cents) => {
+        return new Intl.NumberFormat("pl-PL", {
+            style: "currency",
+            currency: "PLN",
+        }).format((Number(cents) || 0) / 100);
+    };
+
+    const statusLabel = (status) => {
+        const labels = {
+            draft: "Szkic",
+            planned: "Zaplanowane",
+            active: "Aktywne",
+            completed: "Zakończone",
+            cancelled: "Anulowane",
+            open: "Otwarte",
+            closed: "Zamknięte",
+        };
+
+        return labels[status] || status || "—";
+    };
+
+    const handleDismissNotification = async (notification) => {
+        const key = notification.key;
+
+        if (!key) return;
+
+        setDismissingKey(key);
+
+        try {
+            await apiRequest(
+                `/api/dashboard/notifications/${encodeURIComponent(key)}/dismiss`,
+                token,
+                { method: "POST" }
+            );
+
+            setDashboardData((current) => ({
+                ...current,
+                notifications: (current?.notifications || []).filter(
+                    (item) => item.key !== key
+                ),
+            }));
+        } catch (error) {
+            alert(error.message || "Nie udało się ukryć powiadomienia.");
+        } finally {
+            setDismissingKey(null);
+        }
+    };
+
+    const openSearchResult = (result) => {
+        if (result.page) {
+            onNavigate(result.page);
+        }
+
+        setSearchQuery("");
+        setSearchResults([]);
+        setSearchOpen(false);
+    };
+
+    const activeEvent = dashboardData?.active_event;
+    const stats = dashboardData?.stats || {};
+    const notifications = dashboardData?.notifications || [];
+    const activity = dashboardData?.activity || [];
+
+    const statCards = [
+        {
+            title: "Zawodnicy",
+            value: stats.athletes ?? "—",
+            description: "W bazie zawodników",
+            icon: Users,
+        },
+        {
+            title: "Kluby",
+            value: stats.clubs ?? "—",
+            description: "Zarejestrowane kluby",
+            icon: Building2,
+        },
+        {
+            title: "Zawody",
+            value: stats.events ?? "—",
+            description: "Utworzone wydarzenia",
+            icon: Trophy,
+        },
+        {
+            title: "Konkurencje",
+            value: stats.competitions ?? "—",
+            description: "W słowniku konkurencji",
+            icon: Target,
+        },
+    ];
+
     return (
         <div className="min-h-screen bg-slate-50">
-            <Sidebar user={user} page={page} setPage={onNavigate} onLogout={onLogout} />
+            <Sidebar
+                user={user}
+                page={page}
+                setPage={onNavigate}
+                onLogout={onLogout}
+                mobileOpen={mobileOpen}
+                onClose={() => setMobileOpen(false)}
+            />
 
-            <div className="min-h-screen pl-64">
-                <header className="sticky top-0 z-20 flex h-[76px] items-center justify-between border-b border-slate-200 bg-white/95 px-8 backdrop-blur">
-                    <div>
-                        <p className="text-xs text-slate-400">Gilza / {page}</p>
-                        <h1 className="text-lg font-semibold text-slate-950">
-                            {page}
-                        </h1>
+            <div className="min-h-screen md:pl-64">
+                <header className="sticky top-0 z-30 flex min-h-[72px] items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 backdrop-blur sm:px-6 lg:px-8">
+                    <div className="flex min-w-0 items-center gap-3">
+                        <button
+                            type="button"
+                            onClick={() => setMobileOpen(true)}
+                            className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 md:hidden"
+                            aria-label="Otwórz menu"
+                        >
+                            ☰
+                        </button>
+
+                        <div className="min-w-0">
+                            <p className="text-xs text-slate-400">GILZA / {page}</p>
+                            <h1 className="truncate text-lg font-semibold text-slate-950">
+                                {page}
+                            </h1>
+                        </div>
                     </div>
 
-                    <div className="flex items-center gap-3">
-                        <button className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">
-                            <Search size={19} />
-                        </button>
-                        <button className="relative rounded-lg p-2 text-slate-500 hover:bg-slate-100">
-                            <Bell size={19} />
-                            <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-red-500" />
-                        </button>
-                        <div className="ml-2 h-8 w-px bg-slate-200" />
-                        <div className="flex items-center gap-2 text-sm font-medium text-slate-700">
-                            Administrator
-                            <ChevronDown size={15} />
+                    <div className="flex items-center gap-2 sm:gap-3">
+                        <div className="relative hidden w-56 lg:block">
+                            <Search
+                                size={17}
+                                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                            />
+                            <input
+                                value={searchQuery}
+                                onChange={(event) => {
+                                    setSearchQuery(event.target.value);
+                                    setSearchOpen(true);
+                                }}
+                                onFocus={() => setSearchOpen(true)}
+                                placeholder="Szukaj w systemie..."
+                                className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm outline-none transition focus:border-slate-400 focus:bg-white"
+                            />
+
+                            {searchOpen && searchQuery.trim() && (
+                                <div className="absolute right-0 top-full z-50 mt-2 max-h-80 w-80 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+                                    {searchLoading ? (
+                                        <p className="p-3 text-sm text-slate-500">
+                                            Wyszukiwanie...
+                                        </p>
+                                    ) : searchResults.length ? (
+                                        searchResults.map((result) => (
+                                            <button
+                                                key={`${result.type}-${result.id}`}
+                                                type="button"
+                                                onClick={() => openSearchResult(result)}
+                                                className="block w-full rounded-lg p-3 text-left transition hover:bg-slate-50"
+                                            >
+                                                <p className="text-sm font-semibold text-slate-800">
+                                                    {result.title}
+                                                </p>
+                                                <p className="mt-1 text-xs text-slate-500">
+                                                    {result.description || result.type}
+                                                </p>
+                                            </button>
+                                        ))
+                                    ) : (
+                                        <p className="p-3 text-sm text-slate-500">
+                                            Brak wyników.
+                                        </p>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="relative">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setNotificationsOpen(!notificationsOpen);
+                                    setUserMenuOpen(false);
+                                }}
+                                className="relative rounded-lg p-2 text-slate-600 transition hover:bg-slate-100"
+                                aria-label="Powiadomienia"
+                            >
+                                <Bell size={20} />
+                                {notifications.length > 0 && (
+                                    <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white">
+                                        {notifications.length}
+                                    </span>
+                                )}
+                            </button>
+
+                            {notificationsOpen && (
+                                <div className="absolute right-0 top-full z-50 mt-3 w-[min(90vw,380px)] rounded-xl border border-slate-200 bg-white p-4 shadow-xl">
+                                    <div className="mb-3 flex items-center justify-between">
+                                        <h3 className="font-semibold text-slate-900">
+                                            Powiadomienia
+                                        </h3>
+                                        <button
+                                            type="button"
+                                            onClick={() => setNotificationsOpen(false)}
+                                            className="text-xs text-slate-500 hover:text-slate-900"
+                                        >
+                                            Zamknij
+                                        </button>
+                                    </div>
+
+                                    {notifications.length === 0 ? (
+                                        <p className="py-6 text-center text-sm text-slate-500">
+                                            Brak nowych powiadomień.
+                                        </p>
+                                    ) : (
+                                        <div className="max-h-96 space-y-3 overflow-y-auto">
+                                            {notifications.map((notification) => (
+                                                <div
+                                                    key={notification.key}
+                                                    className="rounded-lg border border-slate-100 bg-slate-50 p-3"
+                                                >
+                                                    <p className="text-sm font-semibold text-slate-800">
+                                                        {notification.title || "Powiadomienie"}
+                                                    </p>
+                                                    <p className="mt-1 text-sm text-slate-600">
+                                                        {notification.message || notification.description || ""}
+                                                    </p>
+
+                                                    <div className="mt-3 flex justify-end">
+                                                        <button
+                                                            type="button"
+                                                            disabled={dismissingKey === notification.key}
+                                                            onClick={() => handleDismissNotification(notification)}
+                                                            className="text-xs font-medium text-slate-500 hover:text-slate-900 disabled:opacity-50"
+                                                        >
+                                                            {dismissingKey === notification.key
+                                                                ? "Ukrywanie..."
+                                                                : "Ukryj"}
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="mx-1 h-8 w-px bg-slate-200" />
+
+                        <div className="relative">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setUserMenuOpen(!userMenuOpen);
+                                    setNotificationsOpen(false);
+                                }}
+                                className="flex items-center gap-2 rounded-lg px-2 py-2 transition hover:bg-slate-100"
+                            >
+                                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-900 text-xs font-bold text-white">
+                                    {(user?.name || "U").slice(0, 1).toUpperCase()}
+                                </div>
+                                <span className="hidden max-w-32 truncate text-sm font-medium text-slate-700 sm:block">
+                                    {user?.name || "Użytkownik"}
+                                </span>
+                                <ChevronDown size={15} className="text-slate-400" />
+                            </button>
+
+                            {userMenuOpen && (
+                                <div className="absolute right-0 top-full z-50 mt-2 w-64 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+                                    <div className="border-b border-slate-100 px-3 py-3">
+                                        <p className="truncate text-sm font-semibold text-slate-900">
+                                            {user?.name || "Użytkownik"}
+                                        </p>
+                                        <p className="mt-1 truncate text-xs text-slate-500">
+                                            {user?.email || ""}
+                                        </p>
+                                    </div>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setUserMenuOpen(false);
+                                            onLogout();
+                                        }}
+                                        className="mt-2 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-red-600 transition hover:bg-red-50"
+                                    >
+                                        <LogOut size={17} />
+                                        Wyloguj się
+                                    </button>
+                                </div>
+                            )}
                         </div>
                     </div>
                 </header>
 
                 {page === "Pulpit" ? (
-<main className="mx-auto max-w-[1600px] space-y-7 p-8">
-                    <div className="flex flex-wrap items-center justify-between gap-4">
-                        <div>
-                            <h2 className="text-2xl font-bold tracking-tight text-slate-950">
-                                Witaj w Gilzie!
-                            </h2>
-                            <p className="mt-1 text-sm text-slate-500">
-                                Centrum zarządzania zawodami strzeleckimi.
-                            </p>
+                    <main className="mx-auto max-w-[1600px] space-y-7 p-4 sm:p-6 lg:p-8">
+                        <div className="flex flex-wrap items-center justify-between gap-4">
+                            <div>
+                                <h2 className="text-2xl font-bold tracking-tight text-slate-950">
+                                    Witaj, {user?.name || "w Gilzie"}!
+                                </h2>
+                                <p className="mt-1 text-sm text-slate-500">
+                                    Centrum zarządzania zawodami strzeleckimi.
+                                </p>
+                            </div>
+
+                            <div className="flex gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setRefreshKey((value) => value + 1)}
+                                    disabled={dashboardLoading}
+                                    className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+                                >
+                                    {dashboardLoading ? "Odświeżanie..." : "Odśwież"}
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => onNavigate("Zawody")}
+                                    className="flex items-center gap-2 rounded-lg bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800"
+                                >
+                                    <Plus size={17} />
+                                    Nowe zawody
+                                </button>
+                            </div>
                         </div>
 
-                        <button className="flex items-center gap-2 rounded-lg bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800">
-                            <Plus size={17} />
-                            Nowe zawody
-                        </button>
-                    </div>
+                        {dashboardError && (
+                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                                <span>{dashboardError}</span>
+                                <button
+                                    type="button"
+                                    onClick={() => setRefreshKey((value) => value + 1)}
+                                    className="font-semibold underline"
+                                >
+                                    Spróbuj ponownie
+                                </button>
+                            </div>
+                        )}
 
-                    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 px-6 py-5">
-                            <div>
-                                <div className="flex items-center gap-2">
-                                    <span className="h-2 w-2 rounded-full bg-slate-300" />
-                                    <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                                        Aktywne zawody
+                        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 px-5 py-5 sm:px-6">
+                                <div>
+                                    <div className="flex items-center gap-2">
+                                        <span className={`h-2 w-2 rounded-full ${activeEvent ? "bg-emerald-500" : "bg-slate-300"}`} />
+                                        <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                                            Aktywne zawody
+                                        </p>
+                                    </div>
+
+                                    <h3 className="mt-2 text-xl font-semibold text-slate-950">
+                                        {dashboardLoading
+                                            ? "Pobieranie danych..."
+                                            : activeEvent?.name || "Brak aktywnych zawodów"}
+                                    </h3>
+
+                                    <p className="mt-1 text-sm text-slate-500">
+                                        {activeEvent
+                                            ? "Bieżące wydarzenie obsługiwane w systemie."
+                                            : "Utwórz zawody, aby rozpocząć obsługę zapisów i wyników."}
                                     </p>
                                 </div>
-                                <h3 className="mt-2 text-lg font-semibold text-slate-950">
-                                    Brak aktywnych zawodów
+
+                                <button
+                                    type="button"
+                                    onClick={() => onNavigate("Zawody")}
+                                    className="flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                                >
+                                    {activeEvent ? "Otwórz zawody" : "Utwórz zawody"}
+                                    <ArrowUpRight size={16} />
+                                </button>
+                            </div>
+
+                            <div className="grid gap-5 bg-slate-50/70 p-5 sm:grid-cols-2 sm:p-6 lg:grid-cols-4">
+                                <div>
+                                    <p className="text-xs text-slate-400">Status</p>
+                                    <p className="mt-1 text-sm font-semibold text-slate-800">
+                                        {activeEvent ? statusLabel(activeEvent.status) : "Brak wydarzenia"}
+                                    </p>
+                                </div>
+
+                                <div>
+                                    <p className="text-xs text-slate-400">Termin</p>
+                                    <p className="mt-1 text-sm font-semibold text-slate-800">
+                                        {activeEvent
+                                            ? `${formatDate(activeEvent.start_date)}${activeEvent.end_date && activeEvent.end_date !== activeEvent.start_date ? ` – ${formatDate(activeEvent.end_date)}` : ""}`
+                                            : "—"}
+                                    </p>
+                                </div>
+
+                                <div>
+                                    <p className="text-xs text-slate-400">Lokalizacja</p>
+                                    <p className="mt-1 text-sm font-semibold text-slate-800">
+                                        {activeEvent?.location || "—"}
+                                    </p>
+                                </div>
+
+                                <div>
+                                    <p className="text-xs text-slate-400">Zapisy</p>
+                                    <p className="mt-1 text-sm font-semibold text-slate-800">
+                                        {activeEvent ? statusLabel(activeEvent.registration_status) : "—"}
+                                    </p>
+                                </div>
+                            </div>
+
+                            {activeEvent && (
+                                <div className="grid grid-cols-2 gap-4 border-t border-slate-100 p-5 sm:grid-cols-4 sm:px-6">
+                                    <div>
+                                        <p className="text-xs text-slate-400">Rejestracje</p>
+                                        <p className="mt-1 text-xl font-bold text-slate-900">
+                                            {activeEvent.registrations_count ?? 0}
+                                        </p>
+                                    </div>
+                                    <div>
+                                        <p className="text-xs text-slate-400">Aktywne starty</p>
+                                        <p className="mt-1 text-xl font-bold text-emerald-700">
+                                            {activeEvent.active_starts ?? 0}
+                                        </p>
+                                    </div>
+                                    <div>
+                                        <p className="text-xs text-slate-400">Wycofane starty</p>
+                                        <p className="mt-1 text-xl font-bold text-slate-700">
+                                            {activeEvent.withdrawn_starts ?? 0}
+                                        </p>
+                                    </div>
+                                    <div>
+                                        <p className="text-xs text-slate-400">Wpłaty</p>
+                                        <p className="mt-1 text-xl font-bold text-slate-900">
+                                            {formatMoney(activeEvent.payments_total_cents)}
+                                        </p>
+                                    </div>
+                                </div>
+                            )}
+                        </section>
+
+                        <section>
+                            <div className="mb-4">
+                                <h3 className="text-base font-semibold text-slate-950">
+                                    Przegląd systemu
                                 </h3>
                                 <p className="mt-1 text-sm text-slate-500">
-                                    Utwórz zawody, aby rozpocząć obsługę zapisów i wyników.
+                                    Najważniejsze informacje w jednym miejscu.
                                 </p>
                             </div>
-                            <button className="flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50">
-                                Utwórz zawody
-                                <ArrowUpRight size={16} />
-                            </button>
-                        </div>
-                        <div className="grid gap-4 bg-slate-50/70 p-6 sm:grid-cols-3">
-                            <div>
-                                <p className="text-xs text-slate-400">Status</p>
-                                <p className="mt-1 text-sm font-semibold text-slate-700">
-                                    Brak wydarzenia
-                                </p>
-                            </div>
-                            <div>
-                                <p className="text-xs text-slate-400">Data</p>
-                                <p className="mt-1 text-sm font-semibold text-slate-700">
-                                    —
-                                </p>
-                            </div>
-                            <div>
-                                <p className="text-xs text-slate-400">Lokalizacja</p>
-                                <p className="mt-1 text-sm font-semibold text-slate-700">
-                                    —
-                                </p>
-                            </div>
-                        </div>
-                    </section>
 
-                    <section>
-                        <div className="mb-4">
-                            <h3 className="text-base font-semibold text-slate-950">
-                                Przegląd systemu
-                            </h3>
-                            <p className="mt-1 text-sm text-slate-500">
-                                Najważniejsze informacje w jednym miejscu.
+                            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                                {statCards.map((card) => {
+                                    const Icon = card.icon;
+
+                                    return (
+                                        <div
+                                            key={card.title}
+                                            className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-slate-300"
+                                        >
+                                            <div className="flex items-center justify-between">
+                                                <p className="text-sm font-medium text-slate-500">
+                                                    {card.title}
+                                                </p>
+                                                <div className="rounded-lg bg-slate-100 p-2 text-slate-600">
+                                                    <Icon size={19} />
+                                                </div>
+                                            </div>
+
+                                            <p className="mt-4 text-3xl font-bold tracking-tight text-slate-950">
+                                                {dashboardLoading ? "—" : card.value}
+                                            </p>
+
+                                            <p className="mt-1 text-xs text-slate-400">
+                                                {card.description}
+                                            </p>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </section>
+
+                        <section className="grid gap-5 lg:grid-cols-2">
+                            <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+                                <h3 className="font-semibold text-slate-950">
+                                    Szybki dostęp
+                                </h3>
+                                <p className="mt-1 text-sm text-slate-500">
+                                    Najczęściej używane moduły systemu.
+                                </p>
+
+                                <div className="mt-5 grid grid-cols-2 gap-3">
+                                    {[
+                                        ["Zawodnicy", Users],
+                                        ["Zawody", Trophy],
+                                        ["Wyniki", Activity],
+                                        ["Rejestracja", CreditCard],
+                                    ].map(([label, Icon]) => (
+                                        <button
+                                            key={label}
+                                            type="button"
+                                            onClick={() => onNavigate(label)}
+                                            className="flex items-center gap-3 rounded-lg border border-slate-200 p-3 text-left text-sm font-medium text-slate-700 transition hover:border-slate-400 hover:bg-slate-50"
+                                        >
+                                            <Icon size={18} className="shrink-0 text-slate-500" />
+                                            {label}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+                                <div className="flex items-center justify-between">
+                                    <div>
+                                        <h3 className="font-semibold text-slate-950">
+                                            Ostatnia aktywność
+                                        </h3>
+                                        <p className="mt-1 text-sm text-slate-500">
+                                            Ostatnie operacje wykonane w systemie.
+                                        </p>
+                                    </div>
+                                    <Activity size={20} className="text-slate-400" />
+                                </div>
+
+                                {dashboardLoading ? (
+                                    <p className="py-8 text-center text-sm text-slate-500">
+                                        Ładowanie aktywności...
+                                    </p>
+                                ) : activity.length > 0 ? (
+                                    <div className="mt-5 divide-y divide-slate-100">
+                                        {activity.map((item, index) => (
+                                            <div
+                                                key={item.id || `${item.type}-${index}`}
+                                                className="flex items-start justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                                            >
+                                                <div className="min-w-0">
+                                                    <p className="text-sm font-medium text-slate-800">
+                                                        {item.title || item.description || "Operacja w systemie"}
+                                                    </p>
+                                                    {item.description && item.title && (
+                                                        <p className="mt-1 text-xs text-slate-500">
+                                                            {item.description}
+                                                        </p>
+                                                    )}
+                                                </div>
+                                                <span className="shrink-0 text-xs text-slate-400">
+                                                    {formatDateTime(item.created_at || item.date)}
+                                                </span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                ) : (
+                                    <div className="flex min-h-32 flex-col items-center justify-center text-center">
+                                        <Activity size={25} className="text-slate-300" />
+                                        <p className="mt-2 text-sm font-medium text-slate-500">
+                                            Brak zarejestrowanej aktywności
+                                        </p>
+                                    </div>
+                                )}
+                            </div>
+                        </section>
+
+                        <footer className="border-t border-slate-200 pt-5 text-xs text-slate-400">
+                            GILZA · System obsługi zawodów strzeleckich
+                            {dashboardData?.generated_at && (
+                                <span className="ml-2">
+                                    · Ostatnia aktualizacja: {formatDateTime(dashboardData.generated_at)}
+                                </span>
+                            )}
+                        </footer>
+                    </main>
+                ) : page === "Raporty" ? (
+                    <main className="mx-auto max-w-[1600px] p-4 sm:p-8">
+                        <ReportsModule token={token} />
+                    </main>
+                ) : page === "Płatności" ? (
+                    <main className="mx-auto max-w-[1600px] p-4 sm:p-8">
+                        <PaymentsModule token={token} />
+                    </main>
+                ) : page === "Dyplomy" ? (
+                    <main className="mx-auto max-w-[1600px] p-4 sm:p-8">
+                        <DiplomasModule token={token} />
+                    </main>
+                ) : (
+                    page === "Zawody" ||
+                    page === "Rejestracja" ||
+                    page === "Wyniki" ||
+                    page === "Kluby" ||
+                    page === "Zawodnicy" ||
+                    page === "Konkurencje"
+                ) ? (
+                    <main className="mx-auto max-w-[1600px] p-4 sm:p-8">
+                        <DataModule
+                            page={page}
+                            token={token}
+                            user={user}
+                            selectedEventId={selectedEventId}
+                            onOpenResults={(event) => {
+                                setSelectedEventId(String(event.id));
+                                onNavigate("Wyniki");
+                            }}
+                            onOpenRegistration={(event) => {
+                                setSelectedEventId(String(event.id));
+                                onNavigate("Rejestracja");
+                            }}
+                            onBack={() => onNavigate("Pulpit")}
+                        />
+                    </main>
+                ) : page === "Komunikaty" ? (
+                    <main className="mx-auto max-w-[1600px] p-4 sm:p-8">
+                        <EventDocumentsModule token={token} user={user} />
+                    </main>
+                ) : page === "Sędziowie" ? (
+                    <main className="mx-auto max-w-[1600px] p-4 sm:p-8">
+                        <RefereesModule token={token} user={user} />
+                    </main>
+                ) : page === "Ustawienia" ? (
+                    <main className="mx-auto max-w-[1600px] p-4 sm:p-8">
+                        <SettingsModule token={token} user={user} />
+                    </main>
+                ) : page === "Zamykanie zawodów" ? (
+                    <main className="mx-auto max-w-[1600px] p-4 sm:p-8">
+                        <ClosureModule token={token} user={user} />
+                    </main>
+                ) : page === "Opłaty klubowe" ? (
+                    <main className="mx-auto max-w-[1600px] p-4 sm:p-8">
+                        <ClubFeesModule token={token} user={user} />
+                    </main>
+                ) : (
+                    <main className="mx-auto max-w-[1600px] p-4 sm:p-8">
+                        <div className="rounded-xl border border-slate-200 bg-white p-8">
+                            <h2 className="text-xl font-semibold text-slate-900">
+                                {page}
+                            </h2>
+                            <p className="mt-2 text-sm text-slate-500">
+                                Ten moduł zostanie dodany w kolejnym etapie budowy Gilzy.
                             </p>
                         </div>
-
-                        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                            <StatCard
-                                title="Zawodnicy"
-                                value="—"
-                                description="W bazie zawodników"
-                                icon={Users}
-                            />
-                            <StatCard
-                                title="Kluby"
-                                value="—"
-                                description="Zarejestrowane kluby"
-                                icon={Building2}
-                            />
-                            <StatCard
-                                title="Zawody"
-                                value="—"
-                                description="Łącznie utworzone wydarzenia"
-                                icon={Trophy}
-                            />
-                            <StatCard
-                                title="Konkurencje"
-                                value="—"
-                                description="W słowniku konkurencji"
-                                icon={Target}
-                            />
-                        </div>
-                    </section>
-
-                    <section className="grid gap-4 lg:grid-cols-2">
-                        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-                            <h3 className="font-semibold text-slate-950">
-                                Szybki dostęp
-                            </h3>
-                            <p className="mt-1 text-sm text-slate-500">
-                                Najczęściej używane moduły systemu.
-                            </p>
-                            <div className="mt-5 grid grid-cols-2 gap-3">
-                                {[
-                                    ["Zawodnicy", Users],
-                                    ["Zawody", Trophy],
-                                    ["Wyniki", Activity],
-                                    ["Płatności", CreditCard],
-                                ].map(([label, Icon]) => (
-                                    <button
-                                        key={label}
-                                        onClick={() => onNavigate(label)}
-                                        className="flex items-center gap-3 rounded-lg border border-slate-200 p-3 text-left text-sm font-medium text-slate-700 transition hover:border-slate-400 hover:bg-slate-50"
-                                    >
-                                        <Icon size={18} className="text-slate-500" />
-                                        {label}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-
-                        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-                            <h3 className="font-semibold text-slate-950">
-                                Ostatnia aktywność
-                            </h3>
-                            <p className="mt-1 text-sm text-slate-500">
-                                Historia operacji w systemie.
-                            </p>
-                            <div className="mt-6 flex min-h-24 flex-col items-center justify-center text-center">
-                                <Activity size={25} className="text-slate-300" />
-                                <p className="mt-2 text-sm font-medium text-slate-500">
-                                    Brak zarejestrowanej aktywności
-                                </p>
-                            </div>
-                        </div>
-                    </section>
-
-                    <footer className="border-t border-slate-200 pt-5 text-xs text-slate-400">
-                        Gilza · System obsługi zawodów strzeleckich
-                    </footer>
-                </main>
-) : page === "Raporty" ? (
-    <main className="mx-auto max-w-[1600px] p-8">
-        <ReportsModule token={token} />
-    </main>
-) : page === "Płatności" ? (
-    <main className="mx-auto max-w-[1600px] p-8">
-        <PaymentsModule token={token} />
-    </main>
-) : page === "Dyplomy" ? (
-    <main className="mx-auto max-w-[1600px] p-8">
-        <DiplomasModule token={token} />
-    </main>
-) : (page === "Zawody" || page === "Rejestracja" || page === "Wyniki" || page === "Kluby" || page === "Zawodnicy" || page === "Konkurencje") ? (
-    <main className="mx-auto max-w-[1600px] p-8">
-        <DataModule
-            page={page}
-            token={token}
-            user={user}
-            onBack={() => onNavigate("Pulpit")}
-        />
-    </main>
-) : page === "Komunikaty" ? (
-    <main className="mx-auto max-w-[1600px] p-8">
-        <EventDocumentsModule token={token} user={user} />
-    </main>
-) : page === "Sędziowie" ? (
-    <main className="mx-auto max-w-[1600px] p-8">
-        <RefereesModule token={token} user={user} />
-    </main>
-) : page === "Ustawienia" ? (
-    <main className="mx-auto max-w-[1600px] p-8">
-        <SettingsModule token={token} user={user} />
-    </main>
-) : page === "Zamykanie zawodów" ? (
-    <main className="mx-auto max-w-[1600px] p-8">
-        <ClosureModule token={token} user={user} />
-    </main>) : page === "Opłaty klubowe" ? (
-    <main className="mx-auto max-w-[1600px] p-8">
-        <ClubFeesModule token={token} user={user} />
-    </main>
-) : (
-    <main className="mx-auto max-w-[1600px] p-8">
-        <div className="rounded-xl border border-slate-200 bg-white p-8">
-            <h2 className="text-xl font-semibold text-slate-900">{page}</h2>
-            <p className="mt-2 text-sm text-slate-500">
-                Ten moduł zostanie dodany w kolejnym etapie budowy Gilzy.
-            </p>
-        </div>
-    </main>
-)}
+                    </main>
+                )}
             </div>
         </div>
     );
 }
+
 
 function LoginScreen({ onLogin, error, loading }) {
     const [email, setEmail] = useState("");
@@ -1293,4 +1847,5 @@ root.render(
         <App />
     </TooltipProvider>
 );
+
 

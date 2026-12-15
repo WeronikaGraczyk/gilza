@@ -72,11 +72,10 @@ class EventRegistrationController extends Controller
             'event_competition_ids' => ['required', 'array', 'min:1'],
             'event_competition_ids.*' => ['required', 'integer', 'distinct'],
             'is_referee' => ['sometimes', 'boolean'],
-            
             'description' => ['nullable', 'string', 'max:1000'],
         ]);
 
-        $registration = DB::transaction(function () use ($data, $event, $request) {
+        $transactionResult = DB::transaction(function () use ($data, $event, $request) {
             $lockedEvent = Event::whereKey($event->id)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -101,17 +100,10 @@ class EventRegistrationController extends Controller
                 ]);
             }
 
-            if (EventRegistration::where('event_id', $event->id)
-                ->where('athlete_id', $athlete->id)
-                ->exists()) {
-                throw ValidationException::withMessages([
-                    'athlete_id' => 'Ten zawodnik jest już zarejestrowany na te zawody.',
-                ]);
-            }
-
             $ids = $data['event_competition_ids'];
 
-            $competitions = EventCompetition::with('competition')->where('event_id', $event->id)
+            $competitions = EventCompetition::with('competition')
+                ->where('event_id', $event->id)
                 ->whereIn('id', $ids)
                 ->lockForUpdate()
                 ->get()
@@ -123,23 +115,53 @@ class EventRegistrationController extends Controller
                 ]);
             }
 
-            $isReferee = (bool) ($data['is_referee'] ?? false);
+            $registration = EventRegistration::where('event_id', $event->id)
+                ->where('athlete_id', $athlete->id)
+                ->lockForUpdate()
+                ->first();
 
-            $registration = EventRegistration::create([
-                'event_id' => $event->id,
-                'athlete_id' => $athlete->id,
-                'first_name_snapshot' => $athlete->first_name,
-                'last_name_snapshot' => $athlete->last_name,
-                'license_number_snapshot' => $athlete->license_number,
-                'numeric_license_number_snapshot' => $athlete->numeric_license_number,
-                'club_name_snapshot' => $athlete->club->name,
-                'club_short_name_snapshot' => $athlete->club->short_name,
-                'club_id_snapshot' => $athlete->club_id,
-                'is_referee' => $isReferee,
-                'status' => 'registered',
-                'registered_by' => $request->user()->id,
-            ]);
+            $isNewRegistration = !$registration;
 
+            if ($registration) {
+                $alreadyUsed = EventStart::where('event_registration_id', $registration->id)
+                    ->whereIn('event_competition_id', $ids)
+                    ->pluck('event_competition_id')
+                    ->map(fn ($id) => (int) $id)
+                    ->all();
+
+                if (count($alreadyUsed) > 0) {
+                    throw ValidationException::withMessages([
+                        'event_competition_ids' => 'Zawodnik ma już zapisaną jedną lub więcej wybranych konkurencji. Nie można dodać ich ponownie.',
+                    ]);
+                }
+
+                // Nie zmieniamy historycznego snapshotu zawodnika.
+                // Można jedynie nadać status sędziego, nie odbierając go.
+                if (
+                    !((bool) $registration->is_referee) &&
+                    (bool) ($data['is_referee'] ?? false)
+                ) {
+                    $registration->update(['is_referee' => true]);
+                    $registration->refresh();
+                }
+            } else {
+                $registration = EventRegistration::create([
+                    'event_id' => $event->id,
+                    'athlete_id' => $athlete->id,
+                    'first_name_snapshot' => $athlete->first_name,
+                    'last_name_snapshot' => $athlete->last_name,
+                    'license_number_snapshot' => $athlete->license_number,
+                    'numeric_license_number_snapshot' => $athlete->numeric_license_number,
+                    'club_name_snapshot' => $athlete->club->name,
+                    'club_short_name_snapshot' => $athlete->club->short_name,
+                    'club_id_snapshot' => $athlete->club_id,
+                    'is_referee' => (bool) ($data['is_referee'] ?? false),
+                    'status' => 'registered',
+                    'registered_by' => $request->user()->id,
+                ]);
+            }
+
+            $isReferee = (bool) $registration->is_referee;
             $freeRemaining = 0;
 
             if ($isReferee) {
@@ -148,13 +170,20 @@ class EventRegistrationController extends Controller
                 $freeUsed = EventStart::where('event_starts.is_free', true)
                     ->where('event_starts.free_reason', 'Darmowy start sędziowski')
                     ->where('event_starts.status', 'active')
-                    ->join('event_registrations', 'event_registrations.id', '=', 'event_starts.event_registration_id')
+                    ->join(
+                        'event_registrations',
+                        'event_registrations.id',
+                        '=',
+                        'event_starts.event_registration_id'
+                    )
                     ->where('event_registrations.event_id', $event->id)
                     ->count();
 
                 $freeRemaining = max(0, self::FREE_REFEREE_STARTS - $freeUsed);
             }
+
             $createdStarts = [];
+            $createdStartIds = [];
             $totalDue = 0;
 
             // Zachowujemy kolejność konkurencji wybraną przez operatora.
@@ -179,7 +208,7 @@ class EventRegistrationController extends Controller
                     'status' => 'active',
                 ]);
 
-                $scorecard = Scorecard::create([
+                Scorecard::create([
                     'event_start_id' => $start->id,
                     'code' => (string) Str::uuid(),
                     'is_printed' => false,
@@ -203,11 +232,11 @@ class EventRegistrationController extends Controller
                     'price' => $isFree ? 0 : $price,
                 ];
 
+                $createdStartIds[] = $start->id;
                 $totalDue += $isFree ? 0 : $price;
             }
 
             if ($totalDue > 0) {
-
                 $payment = Payment::create([
                     'event_registration_id' => $registration->id,
                     'amount_cents' => $totalDue,
@@ -230,20 +259,29 @@ class EventRegistrationController extends Controller
                 }
             }
 
-            return $registration;
+            return [
+                'registration_id' => $registration->id,
+                'created_start_ids' => $createdStartIds,
+                'created_paid_cents' => $totalDue,
+                'is_new_registration' => $isNewRegistration,
+            ];
         });
 
-        $registration->load([
+        $registration = EventRegistration::with([
             'athlete.club',
             'starts.eventCompetition.competition',
             'starts.paymentAllocations',
             'payments.refunds.recordedBy',
-        ]);
+        ])->findOrFail($transactionResult['registration_id']);
 
         return response()->json([
-            'message' => 'Zawodnik został zarejestrowany.',
+            'message' => $transactionResult['is_new_registration']
+                ? 'Zawodnik został zarejestrowany.'
+                : 'Dodano kolejne starty zawodnika.',
             'data' => $this->formatRegistration($registration),
-        ], 201);
+            'created_start_ids' => $transactionResult['created_start_ids'],
+            'created_paid_cents' => $transactionResult['created_paid_cents'],
+        ], $transactionResult['is_new_registration'] ? 201 : 200);
     }
 
     public function withdrawStart(
@@ -688,6 +726,7 @@ class EventRegistrationController extends Controller
             'starts' => $registration->starts->map(function ($start) {
                 return [
                     'id' => $start->id,
+                    'event_competition_id' => $start->event_competition_id,
                     'status' => $start->status,
                     'is_free' => $start->is_free,
                     'price_cents' => $start->price_cents,

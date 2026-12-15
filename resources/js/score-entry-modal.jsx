@@ -144,12 +144,26 @@ export default function ScoreEntryModal({ token, event, onClose, onSaved }) {
         setTimeout(() => resultInputRef.current?.focus(), 120);
     }
 
+
     async function scanCode(value) {
-        const clean = value.trim();
+        const clean = String(value || "").trim();
         if (!clean) return;
 
         setError("");
         setMessage("");
+
+        const uuidPattern =
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+        // Nie wysyłamy zwykłego tekstu do endpointu oczekującego UUID.
+        if (!uuidPattern.test(clean)) {
+            setSearch(clean);
+            setCode("");
+            setCard(null);
+            setMessage("Odczytano zwykły tekst, nie kod QR karty startowej. Użyj wyszukiwarki kart.");
+            return;
+        }
+
         setSaving(true);
 
         try {
@@ -170,7 +184,8 @@ export default function ScoreEntryModal({ token, event, onClose, onSaved }) {
             setSaving(false);
             setCode("");
         }
-    }
+}
+
 
     function handleScanKey(e) {
         if (e.key === "Enter") {
@@ -224,6 +239,7 @@ export default function ScoreEntryModal({ token, event, onClose, onSaved }) {
             "Konkurencja";
     }
 
+
     async function registerSelectedAthlete(athlete) {
         if (!athlete?.id) {
             setError("Wybierz zawodnika.");
@@ -245,23 +261,30 @@ export default function ScoreEntryModal({ token, event, onClose, onSaved }) {
         setMessage("");
 
         try {
-            await api(`/api/events/${event.id}/registrations`, {
-                method: "POST",
-                body: JSON.stringify({
-                    athlete_id: athlete.id,
-                    event_competition_ids: selectedCompetitions,
-                }),
-            });
+            const registrationResponse = await api(
+                `/api/events/${event.id}/registrations`,
+                {
+                    method: "POST",
+                    body: JSON.stringify({
+                        athlete_id: athlete.id,
+                        event_competition_ids: selectedCompetitions,
+                    }),
+                }
+            );
 
+            // Backend zwraca identyfikatory dokładnie utworzonych startów.
+            const createdIds = registrationResponse.created_start_ids
+                || registrationResponse.data?.created_start_ids
+                || [];
+
+            const createdStartIds = new Set(createdIds.map(Number));
+
+            // Odświeżamy karty. Endpoint index uzupełnia również brakujące metryczki.
             const refreshedCards = await loadCards();
 
-            const selectedNames = competitions
-                .filter(item => selectedCompetitions.includes(Number(item.id)))
-                .map(competitionName);
-
-            const matchingCard = refreshedCards.find(item =>
-                String(item.license_number) === String(athlete.license_number) &&
-                selectedNames.includes(item.competition_name)
+            // Wybieramy wyłącznie karty utworzone w tej operacji.
+            const newCards = refreshedCards.filter(item =>
+                createdStartIds.has(Number(item.start_id))
             );
 
             setSelectedAthlete(null);
@@ -270,15 +293,24 @@ export default function ScoreEntryModal({ token, event, onClose, onSaved }) {
             setSearch("");
             setShowNewAthlete(false);
 
-            if (matchingCard) {
+            if (newCards.length === 1) {
                 const response = await api(
-                    `/api/scorecards/${encodeURIComponent(matchingCard.code)}`
+                    `/api/scorecards/${encodeURIComponent(newCards[0].code)}`
                 );
+
                 prepareCard(response.data);
-                setMessage("Zawodnik został zarejestrowany. Wpłata gotówką została zapisana.");
-            } else {
                 setMessage(
-                    "Zawodnik został zarejestrowany, starty i wpłata zostały zapisane. Wybierz kartę z listy."
+                    "Start został dodany, metryczka utworzona. Możesz wpisać wynik."
+                );
+            } else if (newCards.length > 1) {
+                setCard(null);
+                setMessage(
+                    `Dodano ${newCards.length} starty i pobrano ich metryczki. Wybierz właściwą kartę z listy.`
+                );
+            } else {
+                setCard(null);
+                setMessage(
+                    "Rejestracja została zapisana. Nie udało się jednoznacznie odnaleźć nowych kart. Sprawdź listę kart startowych."
                 );
             }
         } catch (err) {
@@ -287,6 +319,7 @@ export default function ScoreEntryModal({ token, event, onClose, onSaved }) {
             setSaving(false);
         }
     }
+
 
     async function createAthleteAndRegister(e) {
         e.preventDefault();

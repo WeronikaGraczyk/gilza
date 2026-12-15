@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { Printer } from "lucide-react";
 
@@ -108,13 +108,35 @@ function poperScorecard(card) {
     `;
 }
 
-export default function ScorecardPrintButton({ cards, token }) {
+export default function ScorecardPrintButton({ cards, token, autoPrint = false, suppliedPopup = null }) {
     const [printing, setPrinting] = useState(false);
+    const autoPrintStarted = useRef(false);
+
+    useEffect(() => {
+        if (autoPrint && suppliedPopup && cards?.length && !autoPrintStarted.current) {
+            autoPrintStarted.current = true;
+            printCards();
+        }
+    }, [autoPrint, suppliedPopup, cards, token]);
 
     async function printCards() {
         if (!cards?.length || printing) return;
+        const invalidCards = cards.filter(card =>
+            !card.code ||
+            !card.start_id ||
+            !card.first_name ||
+            !card.last_name ||
+            !card.competition_name
+        );
 
-        const popup = window.open("", "_blank");
+        if (invalidCards.length) {
+            console.error("Niekompletne dane metryczek:", invalidCards);
+            alert(
+                `Nie można wydrukować kart. ${invalidCards.length} metryczek ma niekompletne dane.`
+            );
+            return;
+        }
+        const popup = suppliedPopup || window.open("", "_blank");
 
         if (!popup) {
             alert("Przeglądarka zablokowała okno wydruku. Zezwól na wyskakujące okna dla tej strony.");
@@ -596,14 +618,20 @@ window.onafterprint = function() {
 
             window.addEventListener("message", onPrinted);
 
-            popup.onload = () => {
-                popup.focus();
-                popup.print();
-            };
-
             popup.document.open();
             popup.document.write(html);
             popup.document.close();
+
+            // Dokument został zapisany. Dajemy przeglądarce chwilę
+            // na wyrenderowanie kart i kodów QR przed uruchomieniem druku.
+            popup.focus();
+
+            window.setTimeout(() => {
+                if (!popup.closed) {
+                    popup.focus();
+                    popup.print();
+                }
+            }, 500);
         } catch (error) {
             popup.close();
             alert("Nie udało się przygotować kart: " + error.message);
@@ -611,6 +639,8 @@ window.onafterprint = function() {
             setPrinting(false);
         }
     }
+
+    if (autoPrint) return null;
 
     return (
         <button
