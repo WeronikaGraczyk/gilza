@@ -83,29 +83,37 @@ const navigation = [
     },
 ];
 
+
+
 function Sidebar({ user, page, setPage, onLogout, mobileOpen = false, onClose }) {
     return (
         <>
             {mobileOpen && (
                 <button
                     type="button"
-                    aria-label="Zamknij menu"
+                    className="fixed inset-0 z-30 bg-black/50 backdrop-blur-[2px] md:hidden"
                     onClick={onClose}
-                    className="fixed inset-0 z-30 bg-slate-950/40 md:hidden"
+                    aria-label="Zamknij menu"
                 />
             )}
 
-            <aside className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-slate-200 bg-white transition-transform duration-200 ${
-                mobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
-            }`}>
-                <div className="flex h-[76px] items-center justify-between border-b border-slate-200 px-6">
+            <aside
+                className={`fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col border-r border-[#2d416e] bg-[#172554] text-white shadow-xl shadow-[#172554]/10 transition-transform duration-200 ${
+                    mobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
+                }`}
+            >
+                {/* Logo */}
+                <div className="flex h-[76px] shrink-0 items-center justify-between border-b border-[#2d416e] px-6">
                     <div className="flex items-center gap-3">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-950 text-white">
-                            <Target size={23} strokeWidth={2.2} />
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F97316] text-white shadow-md shadow-orange-950/20">
+                            <Target size={23} strokeWidth={2} />
                         </div>
+
                         <div>
-                            <div className="text-xl font-bold tracking-tight text-slate-950">GILZA</div>
-                            <div className="text-[10px] font-medium uppercase tracking-[0.18em] text-slate-400">
+                            <div className="text-xl font-bold tracking-tight text-white">
+                                GILZA
+                            </div>
+                            <div className="text-[10px] font-medium uppercase tracking-[0.16em] text-blue-100/70">
                                 System zawodów
                             </div>
                         </div>
@@ -114,26 +122,32 @@ function Sidebar({ user, page, setPage, onLogout, mobileOpen = false, onClose })
                     <button
                         type="button"
                         onClick={onClose}
-                        className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 md:hidden"
                         aria-label="Zamknij menu"
+                        className="rounded-lg p-2 text-blue-100 transition hover:bg-[#253b70] hover:text-white md:hidden"
                     >
                         <X size={19} />
                     </button>
                 </div>
 
+                {/* Nawigacja */}
                 <nav className="flex-1 space-y-7 overflow-y-auto px-4 py-6">
-                    {navigation.map(group => (
-                        <div key={group.title}>
-                            <p className="mb-3 px-3 text-[10px] font-bold tracking-[0.16em] text-slate-400">
-                                {group.title}
-                            </p>
+                    {navigation.map(group => {
+                        const visibleItems = group.items.filter(
+                            item => !item.adminOnly || user?.role === "admin"
+                        );
 
-                            <div className="space-y-1">
-                                {group.items
-                                    .filter(item => !item.adminOnly || user?.role === "admin")
-                                    .map(item => {
-                                        const Icon = item.icon;
+                        if (!visibleItems.length) return null;
+
+                        return (
+                            <div key={group.title}>
+                                <p className="mb-3 px-3 text-[10px] font-bold uppercase tracking-[0.17em] text-blue-200/50">
+                                    {group.title}
+                                </p>
+
+                                <div className="space-y-1">
+                                    {visibleItems.map(item => {
                                         const selected = page === item.label;
+                                        const Icon = item.icon;
 
                                         return (
                                             <button
@@ -143,52 +157,69 @@ function Sidebar({ user, page, setPage, onLogout, mobileOpen = false, onClose })
                                                     setPage(item.label);
                                                     onClose?.();
                                                 }}
-                                                className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium transition ${
+                                                className={`group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium transition-all duration-150 ${
                                                     selected
-                                                        ? "bg-slate-950 text-white shadow-sm"
-                                                        : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"
+                                                        ? "bg-[#F97316] text-white shadow-md shadow-orange-950/20"
+                                                        : "text-blue-100 hover:bg-[#253b70] hover:text-white"
                                                 }`}
                                             >
-                                                <Icon size={17} strokeWidth={1.8} />
-                                                {item.label}
+                                                <Icon
+                                                    size={17}
+                                                    strokeWidth={selected ? 2.2 : 1.8}
+                                                    className={
+                                                        selected
+                                                            ? "text-white"
+                                                            : "text-blue-200/70 group-hover:text-white"
+                                                    }
+                                                />
+
+                                                <span className="flex-1">
+                                                    {item.label}
+                                                </span>
+
+                                                {selected && (
+                                                    <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                                                )}
                                             </button>
                                         );
                                     })}
+                                </div>
                             </div>
-                        </div>
-                    ))}
+                        );
+                    })}
                 </nav>
 
-                <div className="border-t border-slate-200 p-4">
-                    <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-200 text-sm font-bold text-slate-700">
+                {/* Użytkownik i wylogowanie */}
+                <div className="shrink-0 border-t border-[#2d416e] p-4">
+                    <div className="mb-3 flex items-center gap-3 rounded-xl border border-white/5 bg-[#253b70] p-3">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F97316] text-sm font-bold text-white shadow-sm">
                             {(user?.name || "U").charAt(0).toUpperCase()}
                         </div>
 
                         <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-semibold text-slate-900">
+                            <p className="truncate text-sm font-semibold text-white">
                                 {user?.name || "Użytkownik"}
                             </p>
-                            <p className="text-xs text-slate-500">
+                            <p className="text-xs text-blue-100/65">
                                 {user?.role === "admin" ? "Administrator" : "Operator"}
                             </p>
                         </div>
-
-                        <button
-                            type="button"
-                            onClick={onLogout}
-                            title="Wyloguj się"
-                            aria-label="Wyloguj się"
-                            className="rounded-lg p-2 text-slate-500 hover:bg-slate-200 hover:text-slate-900"
-                        >
-                            <LogOut size={17} />
-                        </button>
                     </div>
+
+                    <button
+                        type="button"
+                        onClick={onLogout}
+                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-blue-100 transition hover:bg-[#253b70] hover:text-white"
+                    >
+                        <LogOut size={17} />
+                        Wyloguj się
+                    </button>
                 </div>
             </aside>
         </>
     );
 }
+
 
 function StatCard({ title, value, description, icon: Icon }) {
     return (
@@ -1023,7 +1054,7 @@ function Dashboard({ user, onLogout, page, onNavigate, token }) {
     ];
 
     return (
-        <div className="min-h-screen bg-slate-50">
+        <div className="gilza-dashboard min-h-screen bg-neutral-100">
             <Sidebar
                 user={user}
                 page={page}
@@ -1033,7 +1064,7 @@ function Dashboard({ user, onLogout, page, onNavigate, token }) {
                 onClose={() => setMobileOpen(false)}
             />
 
-            <div className="min-h-screen md:pl-64">
+            <div className="min-h-screen md:pl-[260px]">
                 <header className="sticky top-0 z-30 flex min-h-[72px] items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 backdrop-blur sm:px-6 lg:px-8">
                     <div className="flex min-w-0 items-center gap-3">
                         <button
@@ -1570,6 +1601,33 @@ function LoginScreen({ onLogin, error, loading }) {
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
 
+    const [hasPublicAnnouncements, setHasPublicAnnouncements] = useState(false);
+
+useEffect(() => {
+    let cancelled = false;
+
+    fetch("/api/public/announcements", {
+        headers: { Accept: "application/json" },
+    })
+        .then(response => {
+            if (!response.ok) throw new Error("Nie udało się pobrać komunikatów");
+            return response.json();
+        })
+        .then(data => {
+            if (!cancelled) {
+                setHasPublicAnnouncements(
+                    Array.isArray(data.data) && data.data.length > 0
+                );
+            }
+        })
+        .catch(() => {
+            if (!cancelled) setHasPublicAnnouncements(false);
+        });
+
+    return () => {
+        cancelled = true;
+    };
+}, []);
     function submit(event) {
         event.preventDefault();
         onLogin(email, password);

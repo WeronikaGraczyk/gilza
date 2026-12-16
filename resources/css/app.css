@@ -7,12 +7,11 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme {
-    --font-sans: Arial, Helvetica, sans-serif;
+    --font-sans: "Geist Variable", sans-serif;
+    --font-heading: "Geist Variable", sans-serif;
 }
 
 @theme inline {
-    --font-heading: var(--font-sans);
-    --font-sans: 'Geist Variable', sans-serif;
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -54,82 +53,503 @@
 }
 
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    color-scheme: light;
+
+    --background: #eff3f9;
+    --foreground: #172554;
+
+    --card: #ffffff;
+    --card-foreground: #172554;
+
+    --popover: #ffffff;
+    --popover-foreground: #172554;
+
+    --primary: #172554;
+    --primary-foreground: #ffffff;
+
+    --secondary: #e8edf5;
+    --secondary-foreground: #172554;
+
+    --muted: #edf1f7;
+    --muted-foreground: #64748b;
+
+    --accent: #fff0e5;
+    --accent-foreground: #c2410c;
+
+    --destructive: #dc2626;
+
+    --border: #dce3ed;
+    --input: #d5deeb;
+    --ring: #f97316;
+
+    --chart-1: #172554;
+    --chart-2: #f97316;
+    --chart-3: #2563eb;
+    --chart-4: #0f766e;
+    --chart-5: #a16207;
+
+    --radius: 0.8rem;
+
+    --sidebar: #172554;
+    --sidebar-foreground: #ffffff;
+    --sidebar-primary: #f97316;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #253b70;
+    --sidebar-accent-foreground: #ffffff;
+    --sidebar-border: #2d416e;
+    --sidebar-ring: #fb923c;
+
+    --gilza-black: #172554;
+    --gilza-dark: #1e3a6d;
+    --gilza-gray: #64748b;
+    --gilza-light: #eff3f9;
+    --gilza-border: #dce3ed;
 }
 
+
 .dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
+    --background: oklch(0.15 0 0);
+    --foreground: oklch(0.96 0 0);
+    --card: oklch(0.20 0 0);
+    --card-foreground: oklch(0.96 0 0);
+    --popover: oklch(0.20 0 0);
+    --popover-foreground: oklch(0.96 0 0);
+    --primary: oklch(0.93 0 0);
+    --primary-foreground: oklch(0.18 0 0);
+    --secondary: oklch(0.25 0 0);
+    --secondary-foreground: oklch(0.96 0 0);
+    --muted: oklch(0.25 0 0);
+    --muted-foreground: oklch(0.70 0 0);
+    --accent: oklch(0.28 0 0);
+    --accent-foreground: oklch(0.96 0 0);
+    --destructive: oklch(0.65 0 0);
+    --border: oklch(1 0 0 / 12%);
     --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+    --ring: oklch(0.60 0 0);
+    --sidebar: oklch(0.19 0 0);
+    --sidebar-foreground: oklch(0.96 0 0);
+    --sidebar-primary: oklch(0.93 0 0);
+    --sidebar-primary-foreground: oklch(0.18 0 0);
+    --sidebar-accent: oklch(0.28 0 0);
+    --sidebar-accent-foreground: oklch(0.96 0 0);
+    --sidebar-border: oklch(1 0 0 / 12%);
+    --sidebar-ring: oklch(0.60 0 0);
 }
 
 @layer base {
-  * {
-    @apply border-border outline-ring/50;
+    * {
+        @apply border-border outline-ring/50;
     }
-  body {
-    @apply bg-background text-foreground;
+
+    html {
+        @apply font-sans;
+        min-width: 320px;
+        scroll-behavior: smooth;
     }
-  html {
-    @apply font-sans;
+
+    body {
+        @apply bg-background text-foreground;
+        min-width: 320px;
+        margin: 0;
+        font-family: "Geist Variable", sans-serif;
+        font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+    }
+
+    button,
+    input,
+    select,
+    textarea {
+        font: inherit;
+    }
+
+    button {
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    button:focus-visible,
+    a:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    textarea:focus-visible {
+        outline: 2px solid #737373;
+        outline-offset: 2px;
+    }
+
+    ::selection {
+        background: #d4d4d4;
+        color: #171717;
+    }
+}
+
+@layer components {
+    .gilza-page {
+        width: 100%;
+        max-width: 1600px;
+        margin-inline: auto;
+    }
+
+    .gilza-card {
+        border: 1px solid #e5e5e5;
+        border-radius: 14px;
+        background: #fff;
+        box-shadow: 0 2px 7px rgb(0 0 0 / 3%);
+    }
+
+    .gilza-card-hover {
+        transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+    }
+
+    .gilza-card-hover:hover {
+        border-color: #bfbfbf;
+        box-shadow: 0 7px 20px rgb(0 0 0 / 6%);
+        transform: translateY(-1px);
+    }
+
+    .gilza-page-title {
+        color: #171717;
+        font-size: 1.55rem;
+        font-weight: 700;
+        letter-spacing: -0.035em;
+        line-height: 1.25;
+    }
+
+    .gilza-page-description {
+        margin-top: 6px;
+        color: #737373;
+        font-size: 0.875rem;
+        line-height: 1.5;
+    }
+
+    .gilza-input {
+        width: 100%;
+        min-height: 42px;
+        border: 1px solid #d4d4d4;
+        border-radius: 9px;
+        background: #fff;
+        padding: 9px 12px;
+        color: #262626;
+        font-size: 0.875rem;
+        transition: border-color 150ms ease, box-shadow 150ms ease;
+    }
+
+    .gilza-input::placeholder {
+        color: #a3a3a3;
+    }
+
+    .gilza-input:focus {
+        border-color: #737373;
+        outline: none;
+        box-shadow: 0 0 0 3px rgb(0 0 0 / 6%);
+    }
+
+    .gilza-btn-primary {
+        display: inline-flex;
+        min-height: 40px;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        border: 1px solid #171717;
+        border-radius: 9px;
+        background: #171717;
+        padding: 9px 15px;
+        color: #fff;
+        font-size: 0.875rem;
+        font-weight: 600;
+        transition: background 150ms ease, box-shadow 150ms ease;
+    }
+
+    .gilza-btn-primary:hover {
+        background: #404040;
+        box-shadow: 0 3px 9px rgb(0 0 0 / 12%);
+    }
+
+    .gilza-btn-secondary {
+        display: inline-flex;
+        min-height: 40px;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        border: 1px solid #d4d4d4;
+        border-radius: 9px;
+        background: #fff;
+        padding: 9px 15px;
+        color: #404040;
+        font-size: 0.875rem;
+        font-weight: 600;
+        transition: background 150ms ease, border-color 150ms ease;
+    }
+
+    .gilza-btn-secondary:hover {
+        border-color: #a3a3a3;
+        background: #f5f5f5;
+    }
+}
+
+* {
+    scrollbar-width: thin;
+    scrollbar-color: #d4d4d4 transparent;
+}
+
+*::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+*::-webkit-scrollbar-thumb {
+    border-radius: 20px;
+    background: #d4d4d4;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+    background: #a3a3a3;
+}
+
+@media (max-width: 640px) {
+    .gilza-page-title {
+        font-size: 1.35rem;
+    }
+
+    .gilza-card {
+        border-radius: 12px;
+    }
+}
+
+/* =====================================================
+   GILZA — NAVY & ORANGE DESIGN
+   ===================================================== */
+
+.gilza-dashboard {
+    background: #eff3f9 !important;
+    color: #172554;
+    font-size: 14px;
+}
+
+/* Nagłówek */
+
+.gilza-dashboard header {
+    background: #fff;
+    border-color: #dce3ed;
+    box-shadow: 0 2px 10px rgb(23 37 84 / 5%);
+}
+
+.gilza-dashboard header h1 {
+    color: #172554;
+    font-size: 19px;
+    font-weight: 750;
+}
+
+.gilza-dashboard header input {
+    min-height: 42px;
+    border: 1px solid #dce3ed;
+    background: #f8fafc;
+    border-radius: 10px;
+    color: #172554;
+}
+
+.gilza-dashboard header input:focus {
+    border-color: #f97316;
+    box-shadow: 0 0 0 3px rgb(249 115 22 / 12%);
+}
+
+/* Teksty */
+
+.gilza-dashboard main h2,
+.gilza-dashboard main h3 {
+    color: #172554;
+}
+
+.gilza-dashboard main h2 {
+    font-size: 26px;
+    font-weight: 750;
+    letter-spacing: -0.04em;
+}
+
+.gilza-dashboard main p {
+    line-height: 1.55;
+}
+
+/* Powierzchnie */
+
+.gilza-dashboard main section,
+.gilza-dashboard main .rounded-xl,
+.gilza-dashboard main .rounded-2xl {
+    border-color: #e0e6ef;
+}
+
+.gilza-dashboard main .shadow-sm {
+    box-shadow: 0 3px 12px rgb(23 37 84 / 5%);
+}
+
+.gilza-dashboard main .shadow-sm:hover {
+    box-shadow: 0 8px 22px rgb(23 37 84 / 9%);
+}
+
+/* Aktywne zawody */
+
+.gilza-dashboard main > section:first-of-type {
+    overflow: hidden;
+    border: 1px solid #dce3ed;
+    border-radius: 17px;
+    background: #fff;
+    box-shadow: 0 5px 18px rgb(23 37 84 / 6%);
+}
+
+.gilza-dashboard main > section:first-of-type > div:first-child {
+    border-bottom-color: #e8edf5;
+}
+
+.gilza-dashboard main > section:first-of-type h3 {
+    font-size: 23px;
+    font-weight: 750;
+}
+
+.gilza-dashboard main > section:first-of-type .grid {
+    background: #f6f8fc;
+}
+
+/* Pomarańczowy wskaźnik aktywnych zawodów */
+
+.gilza-dashboard main > section:first-of-type .rounded-full.bg-emerald-500 {
+    background: #f97316;
+}
+
+/* Statystyki */
+
+.gilza-dashboard main .grid > div.rounded-xl {
+    border: 1px solid #e0e6ef;
+    border-radius: 14px;
+    background: #fff;
+    padding: 21px;
+    box-shadow: 0 3px 12px rgb(23 37 84 / 5%);
+    transition: all 160ms ease;
+}
+
+.gilza-dashboard main .grid > div.rounded-xl:hover {
+    border-color: #f6b17e;
+    transform: translateY(-2px);
+}
+
+.gilza-dashboard main .text-3xl {
+    color: #172554;
+    font-size: 34px;
+    font-weight: 800;
+    letter-spacing: -0.05em;
+}
+
+/* Ikony statystyk */
+
+.gilza-dashboard main .rounded-lg.bg-slate-100 {
+    background: #fff0e5;
+    color: #ea580c;
+}
+
+/* Przyciski główne */
+
+.gilza-dashboard main button[class*="bg-slate-950"],
+.gilza-dashboard main button[class*="bg-slate-900"] {
+    border: 1px solid #f97316;
+    border-radius: 10px;
+    background: #f97316;
+    color: #fff;
+    font-weight: 700;
+    box-shadow: 0 3px 9px rgb(249 115 22 / 18%);
+}
+
+.gilza-dashboard main button[class*="bg-slate-950"]:hover,
+.gilza-dashboard main button[class*="bg-slate-900"]:hover {
+    border-color: #ea580c;
+    background: #ea580c;
+}
+
+/* Przyciski drugorzędne */
+
+.gilza-dashboard main button[class*="border-slate-200"] {
+    border-color: #dce3ed;
+    border-radius: 10px;
+    background: #fff;
+    color: #172554;
+    font-weight: 600;
+}
+
+.gilza-dashboard main button[class*="border-slate-200"]:hover {
+    border-color: #f97316;
+    background: #fff7ed;
+    color: #c2410c;
+}
+
+/* Szybki dostęp */
+
+.gilza-dashboard main section button {
+    min-height: 48px;
+    font-size: 14px;
+}
+
+/* Ikony szybkiego dostępu */
+
+.gilza-dashboard main section button svg {
+    color: #ea580c;
+}
+
+/* Kolory tekstów */
+
+.gilza-dashboard main [class*="text-slate-950"],
+.gilza-dashboard main [class*="text-slate-900"],
+.gilza-dashboard main [class*="text-slate-800"] {
+    color: #172554;
+}
+
+.gilza-dashboard main [class*="text-slate-700"],
+.gilza-dashboard main [class*="text-slate-600"] {
+    color: #475569;
+}
+
+.gilza-dashboard main [class*="text-slate-500"],
+.gilza-dashboard main [class*="text-slate-400"] {
+    color: #718096;
+}
+
+/* Wyszukiwarka i rozwijane menu */
+
+.gilza-dashboard header .shadow-xl {
+    border: 1px solid #dce3ed;
+    border-radius: 13px;
+    box-shadow: 0 12px 35px rgb(23 37 84 / 13%);
+}
+
+/* Avatar użytkownika */
+
+.gilza-dashboard header .rounded-full.bg-slate-900 {
+    background: #172554;
+    color: #fff;
+}
+
+/* Powiadomienia */
+
+.gilza-dashboard header .bg-red-600 {
+    background: #f97316;
+}
+
+/* Stopka */
+
+.gilza-dashboard footer {
+    border-color: #dce3ed;
+    color: #718096;
+}
+
+/* Responsywność */
+
+@media (max-width: 767px) {
+    .gilza-dashboard main {
+        padding: 22px 16px 32px;
+    }
+
+    .gilza-dashboard main h2 {
+        font-size: 23px;
+    }
+
+    .gilza-dashboard main .text-3xl {
+        font-size: 29px;
     }
 }
