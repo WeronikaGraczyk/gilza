@@ -374,3 +374,28 @@ Route::get('/public/announcements', [
     \App\Http\Controllers\Api\EventDocumentController::class,
     'publicAnnouncements',
 ]);
+
+
+use App\Http\Controllers\Api\EventLicenseVerificationController;
+
+// Weryfikacja online: administrator i operator.
+Route::middleware([
+    'auth:sanctum',
+    EnsureUserHasRole::class . ':admin,operator',
+])->group(function () {
+    Route::post(
+        '/events/{event}/license-verification',
+        [EventLicenseVerificationController::class, 'verify']
+    );
+});
+
+// Ręczne potwierdzenie: wyłącznie administrator.
+Route::middleware([
+    'auth:sanctum',
+    EnsureUserHasRole::class . ':admin',
+])->group(function () {
+    Route::post(
+        '/events/{event}/license-manual-confirmation',
+        [EventLicenseVerificationController::class, 'manual']
+    );
+});

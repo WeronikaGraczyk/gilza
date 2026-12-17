@@ -226,6 +226,12 @@ public function publicAnnouncements()
      */
     public function diplomaData(Event $event)
     {
+        abort_unless(
+            $event->status === 'completed',
+            422,
+            'Dyplomy są dostępne dopiero po zakończeniu zawodów.'
+        );
+
         $data = $this->buildDocumentData($event);
         $tieGroups = $this->buildTieGroups($data['competitions']);
 
@@ -253,7 +259,6 @@ public function publicAnnouncements()
                 $rows = collect($competition['rows'])
                     ->filter(fn ($row) =>
                         $complete
-                        && !$unresolvedPodiumTie
                         && ($row['status'] ?? null) === 'active'
                         && in_array((int) ($row['place'] ?? 0), [1, 2, 3], true)
                         && !in_array((int) $row['start_id'], $unresolvedStartIds, true)
@@ -301,6 +306,12 @@ public function publicAnnouncements()
      */
     public function diplomaPdf(Request $request, Event $event)
     {
+        abort_unless(
+            $event->status === 'completed',
+            422,
+            'Dyplomy są dostępne dopiero po zakończeniu zawodów.'
+        );
+
         $validated = $request->validate([
             'competition_id' => ['nullable', 'integer', 'required_without:all_competitions'],
             'all_competitions' => ['nullable', 'boolean'],
@@ -1417,4 +1428,5 @@ public function publicAnnouncements()
         return $a <=> $b;
     }
 }
+
 

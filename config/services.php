@@ -34,5 +34,12 @@ return [
             'channel' => env('SLACK_BOT_USER_DEFAULT_CHANNEL'),
         ],
     ],
+    'pzss' => [
+    'url' => env(
+        'PZSS_URL',
+        'https://soz.pzss.org.pl/Integrations/Qualif'
+    ),
+    'timeout' => (int) env('PZSS_TIMEOUT', 8),
+],
 
 ];

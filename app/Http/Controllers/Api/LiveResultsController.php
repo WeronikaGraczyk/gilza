@@ -125,6 +125,8 @@ class LiveResultsController extends Controller
                 return $start['has_result'];
             });
 
+            $classifiedCount = $classified->count();
+            $withoutResultCount = $starts->count() - $classifiedCount;
             // Sortowanie wyników.
             if ($type === 'poper') {
                 $classified = $classified
@@ -185,15 +187,25 @@ class LiveResultsController extends Controller
             );
 
             // Publicznie pokazujemy maksymalnie 10 sklasyfikowanych startów.
-            // Zawodnicy bez wyniku nie są zwracani przez API.
+            // Zawodnicy bez wyniku również są widoczni, ale bez miejsca.
             $topTen = $classified->take(10)->values();
+
+            $withoutResults = $starts
+                ->filter(fn ($start) => !$start['has_result'])
+                ->values();
+
+            $publicStarts = $topTen
+                ->concat($withoutResults)
+                ->values();
 
             return [
                 'id' => $eventCompetition->id,
                 'name' => $name,
                 'type' => $type,
                 'series_count' => $eventCompetition->series_count,
-                'starts' => $topTen,
+                'classified_count' => $classifiedCount,
+                'without_result_count' => $withoutResultCount,
+                'starts' => $publicStarts,
             ];
         });
 
@@ -209,3 +221,5 @@ class LiveResultsController extends Controller
         ]);
     }
 }
+
+

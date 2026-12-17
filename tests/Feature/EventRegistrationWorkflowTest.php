@@ -165,7 +165,27 @@ class EventRegistrationWorkflowTest extends TestCase
         array $competitionIds,
         bool $isReferee = false
     ) {
-        return $this->postJson(
+        $snapshot = app(\App\Services\PzssLicenseService::class)
+            ->snapshot($athlete);
+
+        \App\Models\EventLicenseConfirmation::updateOrCreate(
+            [
+                'event_id' => $event->id,
+                'athlete_id' => $athlete->id,
+            ],
+            [
+                'status' => 'valid',
+                'method' => 'manual',
+                'checked_at' => now(),
+                'expires_at' => null,
+                'confirmed_by' => $this->operator->id,
+                'response_data' => [
+                    'snapshot' => $snapshot,
+                ],
+            ]
+        );
+
+        $response = $this->postJson(
             "/api/events/{$event->id}/registrations",
             [
                 'athlete_id' => $athlete->id,
@@ -173,6 +193,7 @@ class EventRegistrationWorkflowTest extends TestCase
                 'is_referee' => $isReferee,
             ]
         );
+return $response;
     }
 
     public function test_registration_creates_one_cash_payment_and_allocates_it_to_starts(): void
@@ -601,3 +622,5 @@ class EventRegistrationWorkflowTest extends TestCase
         $this->assertDatabaseCount('payments', 0);
     }
 }
+
+

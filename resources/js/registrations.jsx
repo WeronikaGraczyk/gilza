@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     Search, RefreshCw, UserPlus, CreditCard, X, AlertCircle,
     CheckCircle2, RotateCcw, ClipboardList, Wallet, ChevronDown,
@@ -23,6 +23,17 @@ export default function RegistrationModule({ token, user, initialEventId }) {
     const [freeRefereeStartsRemaining, setFreeRefereeStartsRemaining] = useState(0);
 
     const [description, setDescription] = useState("");
+
+    // Weryfikacja licencji zawodnika.
+    const [qrPayload, setQrPayload] = useState("");
+    const [licenseCheck, setLicenseCheck] = useState(null);
+    const [licenseChecking, setLicenseChecking] = useState(false);
+    const [scannerOpen, setScannerOpen] = useState(false);
+    const [manualNotes, setManualNotes] = useState("");
+
+    const videoRef = useRef(null);
+    const streamRef = useRef(null);
+    const scanFrameRef = useRef(null);
 
     const [transferDialog, setTransferDialog] = useState(null);
     const [transferTargetEventId, setTransferTargetEventId] = useState("");
@@ -66,6 +77,231 @@ useModalEscape(
 
         return data;
     }, [token]);
+
+    function stopQrScanner() {
+        if (scanFrameRef.current) {
+            cancelAnimationFrame(scanFrameRef.current);
+            scanFrameRef.current = null;
+        }
+
+        if (streamRef.current) {
+            streamRef.current.getTracks().forEach(track => track.stop());
+            streamRef.current = null;
+        }
+
+        setScannerOpen(false);
+    }
+
+    const verifyQrPayload = useCallback(async payload => {
+        if (!athlete || !eventId || !payload.trim()) {
+            setError("Wybierz zawodnika i podaj treść kodu QR.");
+            return;
+        }
+
+        setLicenseChecking(true);
+        setError("");
+        setMessage("");
+        setLicenseCheck({
+            status: "checking",
+            message: "Sprawdzanie danych licencji i połączenie z PZSS..."
+        });
+
+        try {
+            const result = await api(
+                `/api/events/${eventId}/license-verification`,
+                {
+                    method: "POST",
+                    body: JSON.stringify({
+                        athlete_id: athlete.id,
+                        qr_payload: payload.trim(),
+                    }),
+                }
+            );
+
+            setLicenseCheck({
+                status: result.valid ? "valid" : "invalid",
+                method: result.method || "pzss",
+                message: result.message || "Otrzymano odpowiedź z PZSS.",
+                expiresAt: result.expires_at || null,
+                cached: Boolean(result.cached),
+            });
+        } catch (err) {
+            setLicenseCheck({
+                status: "invalid",
+                message: err.message || "Nie udało się zweryfikować licencji."
+            });
+        } finally {
+            setLicenseChecking(false);
+        }
+    }, [api, athlete, eventId]);
+
+    async function confirmLicenseManually() {
+        if (!athlete || !eventId) {
+            setError("Najpierw wybierz zawodnika.");
+            return;
+        }
+
+        const confirmed = window.confirm(
+            "Czy potwierdzasz, że administrator sprawdził dokument zawodnika i potwierdza ważność jego licencji?"
+        );
+
+        if (!confirmed) return;
+
+        setLicenseChecking(true);
+        setError("");
+        setMessage("");
+        setLicenseCheck({
+            status: "checking",
+            message: "Zapisywanie ręcznego potwierdzenia..."
+        });
+
+        try {
+            const result = await api(
+                `/api/events/${eventId}/license-manual-confirmation`,
+                {
+                    method: "POST",
+                    body: JSON.stringify({
+                        athlete_id: athlete.id,
+                        notes: manualNotes.trim() || null,
+                    }),
+                }
+            );
+
+            setLicenseCheck({
+                status: "valid",
+                method: "manual",
+                message: result.message || "Licencję potwierdzono ręcznie."
+            });
+
+            setMessage("Zapisano ręczne potwierdzenie licencji.");
+        } catch (err) {
+            setLicenseCheck({
+                status: "invalid",
+                message: err.message
+            });
+        } finally {
+            setLicenseChecking(false);
+        }
+    }
+
+    // Kamera działa tylko wtedy, gdy użytkownik ją uruchomi.
+    // Odczyt QR realizuje natywny BarcodeDetector przeglądarki.
+    useEffect(() => {
+        if (!scannerOpen) return;
+
+        let cancelled = false;
+        let localStream = null;
+        let frameId = null;
+
+        async function startScanner() {
+            try {
+                if (!("BarcodeDetector" in window)) {
+                    throw new Error(
+                        "Ta przeglądarka nie obsługuje skanowania QR przez kamerę. Wklej treść kodu QR w polu poniżej."
+                    );
+                }
+
+                if (!navigator.mediaDevices?.getUserMedia) {
+                    throw new Error(
+                        "Brak dostępu do kamery. Otwórz aplikację przez HTTPS lub localhost."
+                    );
+                }
+
+                const detector = new window.BarcodeDetector({
+                    formats: ["qr_code"]
+                });
+
+                localStream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        facingMode: { ideal: "environment" }
+                    },
+                    audio: false
+                });
+
+                if (cancelled) {
+                    localStream.getTracks().forEach(track => track.stop());
+                    return;
+                }
+
+                streamRef.current = localStream;
+
+                if (!videoRef.current) {
+                    throw new Error("Nie udało się uruchomić podglądu kamery.");
+                }
+
+                videoRef.current.srcObject = localStream;
+                await videoRef.current.play();
+
+                async function scan() {
+                    if (cancelled || !videoRef.current) return;
+
+                    try {
+                        if (videoRef.current.readyState >= 2) {
+                            const codes = await detector.detect(videoRef.current);
+                            const value = codes?.[0]?.rawValue;
+
+                            if (value) {
+                                setQrPayload(value);
+                                setScannerOpen(false);
+
+                                localStream?.getTracks().forEach(track => track.stop());
+
+                                if (streamRef.current === localStream) {
+                                    streamRef.current = null;
+                                }
+
+                                await verifyQrPayload(value);
+                                return;
+                            }
+                        }
+                    } catch (err) {
+                        console.error("Błąd odczytu QR:", err);
+                    }
+
+                    if (!cancelled) {
+                        frameId = requestAnimationFrame(scan);
+                        scanFrameRef.current = frameId;
+                    }
+                }
+
+                scan();
+            } catch (err) {
+                if (!cancelled) {
+                    setError(err.message || "Nie udało się uruchomić kamery.");
+                    setScannerOpen(false);
+                }
+            }
+        }
+
+        startScanner();
+
+        return () => {
+            cancelled = true;
+
+            if (frameId) {
+                cancelAnimationFrame(frameId);
+            }
+
+            if (localStream) {
+                localStream.getTracks().forEach(track => track.stop());
+            }
+
+            if (streamRef.current === localStream) {
+                streamRef.current = null;
+            }
+
+            scanFrameRef.current = null;
+        };
+    }, [scannerOpen, verifyQrPayload]);
+
+    // Zmiana zawodnika lub zawodów unieważnia poprzedni wynik weryfikacji.
+    useEffect(() => {
+        setLicenseCheck(null);
+        setQrPayload("");
+        setManualNotes("");
+        setError("");
+        stopQrScanner();
+    }, [athlete?.id, eventId]);
 
     const money = cents =>
         `${(Number(cents || 0) / 100).toFixed(2).replace(".", ",")} zł`;
@@ -222,6 +458,11 @@ useModalEscape(
 
         if (!athlete || !selected.length) {
             setError("Wybierz zawodnika i przynajmniej jedną konkurencję.");
+            return;
+        }
+
+        if (licenseCheck?.status !== "valid") {
+            setError("Przed rejestracją należy potwierdzić ważność licencji zawodnika.");
             return;
         }
 
@@ -728,6 +969,9 @@ useModalEscape(
                                                         type="button"
                                                         onClick={() => {
                                                             setAthlete(item);
+                                                            setLicenseCheck(null);
+                                                            setQrPayload("");
+                                                            setManualNotes("");
                                                             setAthleteQuery("");
                                                             setAthletes([]);
                                                             setSelected([]);
@@ -757,6 +1001,147 @@ useModalEscape(
                                     </div>
                                 )}
                             </div>
+
+                            {athlete && (
+                                <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div>
+                                            <h4 className="text-sm font-semibold text-slate-900">
+                                                Weryfikacja licencji PZSS
+                                            </h4>
+                                            <p className="mt-1 text-xs text-slate-500">
+                                                Potwierdź licencję przed dodaniem zawodnika do zawodów.
+                                            </p>
+                                        </div>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setError("");
+                                                setScannerOpen(current => !current);
+                                            }}
+                                            disabled={licenseChecking}
+                                            className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50"
+                                        >
+                                            {scannerOpen ? "Zamknij kamerę" : "Skanuj kod QR"}
+                                        </button>
+                                    </div>
+
+                                    {scannerOpen && (
+                                        <div className="overflow-hidden rounded-xl border border-slate-300 bg-black">
+                                            <video
+                                                ref={videoRef}
+                                                autoPlay
+                                                muted
+                                                playsInline
+                                                className="max-h-72 w-full object-contain"
+                                            />
+                                            <p className="bg-slate-900 px-3 py-2 text-center text-xs text-white">
+                                                Skieruj kamerę na kod QR licencji.
+                                            </p>
+                                        </div>
+                                    )}
+
+                                    <div>
+                                        <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                                            Treść kodu QR (możesz również wkleić ją ręcznie)
+                                        </label>
+                                        <textarea
+                                            value={qrPayload}
+                                            onChange={e => setQrPayload(e.target.value)}
+                                            rows={3}
+                                            maxLength={5000}
+                                            placeholder='Wklej tutaj dane QR w formacie JSON...'
+                                            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-slate-500"
+                                        />
+                                    </div>
+
+                                    <div className="flex flex-wrap gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => verifyQrPayload(qrPayload)}
+                                            disabled={licenseChecking || !qrPayload.trim()}
+                                            className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-40"
+                                        >
+                                            {licenseChecking ? "Sprawdzanie..." : "Sprawdź licencję w PZSS"}
+                                        </button>
+
+                                        {user?.role === "admin" && (
+                                            <button
+                                                type="button"
+                                                onClick={confirmLicenseManually}
+                                                disabled={licenseChecking}
+                                                className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-40"
+                                            >
+                                                Potwierdź ręcznie (administrator)
+                                            </button>
+                                        )}
+                                    </div>
+
+                                    {user?.role === "admin" && (
+                                        <div>
+                                            <label className="mb-1 block text-xs font-medium text-slate-700">
+                                                Notatka administratora (opcjonalnie)
+                                            </label>
+                                            <textarea
+                                                value={manualNotes}
+                                                onChange={e => setManualNotes(e.target.value)}
+                                                rows={2}
+                                                maxLength={2000}
+                                                placeholder="Opcjonalna notatka dotycząca sprawdzenia dokumentu..."
+                                                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-slate-500"
+                                            />
+                                        </div>
+                                    )}
+
+                                    {licenseCheck && (
+                                        <div className={`rounded-lg border p-3 ${
+                                            licenseCheck.status === "valid"
+                                                ? "border-emerald-200 bg-emerald-50"
+                                                : licenseCheck.status === "checking"
+                                                    ? "border-blue-200 bg-blue-50"
+                                                    : "border-red-200 bg-red-50"
+                                        }`}>
+                                            <p className={`text-sm font-semibold ${
+                                                licenseCheck.status === "valid"
+                                                    ? "text-emerald-800"
+                                                    : licenseCheck.status === "checking"
+                                                        ? "text-blue-800"
+                                                        : "text-red-800"
+                                            }`}>
+                                                {licenseCheck.status === "valid"
+                                                    ? licenseCheck.method === "manual"
+                                                        ? "Licencja potwierdzona ręcznie"
+                                                        : "Licencja potwierdzona przez PZSS"
+                                                    : licenseCheck.status === "checking"
+                                                        ? "Trwa weryfikacja"
+                                                        : "Nie potwierdzono licencji"}
+                                            </p>
+
+                                            <p className="mt-1 text-xs text-slate-700">
+                                                {licenseCheck.message}
+                                            </p>
+
+                                            {licenseCheck.expiresAt && (
+                                                <p className="mt-1 text-xs text-slate-600">
+                                                    Ważna do: {dateTime(licenseCheck.expiresAt)}
+                                                </p>
+                                            )}
+
+                                            {licenseCheck.cached && (
+                                                <p className="mt-1 text-xs text-emerald-700">
+                                                    Wykorzystano wcześniejszą ważną weryfikację.
+                                                </p>
+                                            )}
+                                        </div>
+                                    )}
+
+                                    <p className="text-xs text-slate-500">
+                                        Ręczne potwierdzenie nie jest weryfikacją online PZSS.
+                                        Administrator powinien wcześniej sprawdzić dokument zawodnika.
+                                    </p>
+                                </div>
+                            )}
 
                             {athlete && existingAthleteStarts.length > 0 && (
                                 <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
@@ -884,7 +1269,7 @@ useModalEscape(
 
                                 <button
                                     type="submit"
-                                    disabled={saving || !athlete || !selected.length}
+                                    disabled={saving || !athlete || !selected.length || licenseCheck?.status !== "valid"}
                                     className="flex items-center gap-2 rounded-lg bg-slate-950 px-5 py-3 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
                                 >
                                     <UserPlus size={17} />
@@ -1168,3 +1553,4 @@ useModalEscape(
         </div>
     );
 }
+

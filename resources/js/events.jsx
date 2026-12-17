@@ -38,8 +38,9 @@ export default function EventModule({ token, user, onOpenResults, onOpenRegistra
     const [error, setError] = useState("");
     const [message, setMessage] = useState("");
 
-    const [showForm, setShowForm] = useState(false);
-    const [editing, setEditing] = useState(null);
+const [showForm, setShowForm] = useState(false);
+const [editing, setEditing] = useState(null);
+const [loadingEdit, setLoadingEdit] = useState(false);
     const [form, setForm] = useState(emptyEvent);
     useModalEscape(
         showForm,
@@ -123,68 +124,89 @@ export default function EventModule({ token, user, onOpenResults, onOpenRegistra
         loadData();
     }, [loadData]);
 
-    function startCreate() {
-        setSelectedReferees({});
-setRefereeSearch("");
-loadRefereeData();
-        setEditing(null);
-        setForm({ ...emptyEvent });
-        setSelected({});
-        setError("");
-        setMessage("");
-        setShowForm(true);
+function startCreate() {
+    setLoadingEdit(false);
+    setSelectedReferees({});
+    setRefereeSearch("");
+    loadRefereeData();
+    setEditing(null);
+    setForm({ ...emptyEvent });
+    setSelected({});
+    setError("");
+    setMessage("");
+    setShowForm(true);
+}
+
+async function startEdit(event) {
+    setError("");
+    setMessage("");
+
+    // Otwieramy modal natychmiast.
+    setEditing(event);
+    setForm({
+        name: event.name || "",
+        location: event.location || "",
+        start_date: event.start_date?.slice(0, 10) || "",
+        end_date: event.end_date?.slice(0, 10) || "",
+        organizer_name: event.organizer_name || "",
+        organizer_address: event.organizer_address || "",
+    });
+
+    setSelected({});
+    setSelectedReferees({});
+    setRefereeSearch("");
+    setLoadingEdit(true);
+    setShowForm(true);
+
+    try {
+        // Wszystkie trzy zapytania wykonujemy równolegle.
+        const [eventResponse, assignmentResponse] = await Promise.all([
+            api(`/api/events/${event.id}`),
+            api(`/api/events/${event.id}/referee-assignments`),
+            loadRefereeData(),
+        ]);
+
+        const data = eventResponse.data || eventResponse;
+
+        setEditing(data);
+        setForm({
+            name: data.name || "",
+            location: data.location || "",
+            start_date: data.start_date?.slice(0, 10) || "",
+            end_date: data.end_date?.slice(0, 10) || "",
+            organizer_name: data.organizer_name || "",
+            organizer_address: data.organizer_address || "",
+        });
+
+        const current = {};
+
+        (data.event_competitions || []).forEach(item => {
+            current[item.competition_id] = {
+                checked: true,
+                series_count: item.series_count || 1,
+                existing: true,
+            };
+        });
+
+        setSelected(current);
+
+        const refereeSelection = {};
+
+        (assignmentResponse.data || []).forEach(assignment => {
+            refereeSelection[assignment.referee_id] = {
+                referee_function_id: assignment.referee_function_id,
+                show_on_first_page: assignment.show_on_first_page,
+                assignment_id: assignment.id,
+            };
+        });
+
+        setSelectedReferees(refereeSelection);
+    } catch (err) {
+        setError(err.message);
+    } finally {
+        setLoadingEdit(false);
     }
-
-    async function startEdit(event) {
-        setError("");
-        setMessage("");
-
-        try {
-            const response = await api(`/api/events/${event.id}`);
-            const data = response.data || response;
-
-            setEditing(data);
-            setForm({
-                name: data.name || "",
-                location: data.location || "",
-                start_date: data.start_date?.slice(0, 10) || "",
-                end_date: data.end_date?.slice(0, 10) || "",
-                organizer_name: data.organizer_name || "",
-                organizer_address: data.organizer_address || "",
-            });
-
-            const current = {};
-            (data.event_competitions || []).forEach(item => {
-                current[item.competition_id] = {
-                    checked: true,
-                    series_count: item.series_count || 1,
-                    existing: true,
-                };
-            });
-
-            setSelected(current);
-            const assignmentResponse = await api(
-    `/api/events/${data.id}/referee-assignments`
-);
-
-const refereeSelection = {};
-
-(assignmentResponse.data || []).forEach(assignment => {
-    refereeSelection[assignment.referee_id] = {
-        referee_function_id: assignment.referee_function_id,
-        show_on_first_page: assignment.show_on_first_page,
-        assignment_id: assignment.id,
-    };
-});
-
-setSelectedReferees(refereeSelection);
-setRefereeSearch("");
-await loadRefereeData();
-            setShowForm(true);
-        } catch (err) {
-            setError(err.message);
-        }
-    }
+}
 
     function toggleCompetition(id) {
         setSelected(prev => ({
@@ -713,7 +735,18 @@ await loadRefereeData();
                             </button>
                         </div>
 
-                        <form onSubmit={saveEvent}>
+                        <form onSubmit={saveEvent} className="relative">
+                            {loadingEdit && (
+                                <div className="absolute inset-0 z-20 flex items-center justify-center bg-white/95">
+                                    <div className="flex flex-col items-center gap-3">
+                                        <RefreshCw size={30} className="animate-spin text-orange-500" />
+                                        <p className="text-sm font-semibold text-slate-700">
+                                            Pobieranie danych zawodów...
+                                        </p>
+                                    </div>
+                                </div>
+                            )}
+
                             <div className="max-h-[70vh] space-y-6 overflow-y-auto p-6">
                                 <section>
                                     <h3 className="mb-4 text-sm font-bold uppercase tracking-wide text-slate-500">

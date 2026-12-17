@@ -99,7 +99,47 @@ class EventRegistrationController extends Controller
                     'athlete_id' => 'Zawodnik nie istnieje lub jest nieaktywny.',
                 ]);
             }
+$licenseConfirmation = \App\Models\EventLicenseConfirmation::where(
+    'event_id',
+    $event->id
+)
+    ->where('athlete_id', $athlete->id)
+    ->first();
 
+if (!$licenseConfirmation || $licenseConfirmation->status !== 'valid') {
+    return response()->json([
+        'message' => 'Przed rejestracją należy potwierdzić ważność licencji zawodnika.',
+        'license_verification_required' => true,
+    ], 422);
+}
+
+$licenseSnapshot = data_get(
+    $licenseConfirmation->response_data,
+    'snapshot'
+);
+
+$currentSnapshot = app(\App\Services\PzssLicenseService::class)
+    ->snapshot($athlete);
+
+if (!$licenseSnapshot || (\Illuminate\Support\Arr::sortRecursive($licenseSnapshot) !== \Illuminate\Support\Arr::sortRecursive($currentSnapshot))) {
+    return response()->json([
+        'message' => 'Dane zawodnika lub klubu zmieniły się od czasu weryfikacji licencji. Wykonaj weryfikację ponownie.',
+        'license_verification_required' => true,
+    ], 422);
+}
+
+if (
+    $licenseConfirmation->method === 'pzss'
+    && (
+        !$licenseConfirmation->expires_at
+        || !$licenseConfirmation->expires_at->isFuture()
+    )
+) {
+    return response()->json([
+        'message' => 'Licencja PZSS utraciła ważność. Wykonaj ponowną weryfikację.',
+        'license_verification_required' => true,
+    ], 422);
+}
             $ids = $data['event_competition_ids'];
 
             $competitions = EventCompetition::with('competition')
@@ -267,6 +307,9 @@ class EventRegistrationController extends Controller
             ];
         });
 
+        if ($transactionResult instanceof \Illuminate\Http\JsonResponse) {
+            return $transactionResult;
+        }
         $registration = EventRegistration::with([
             'athlete.club',
             'starts.eventCompetition.competition',
@@ -992,3 +1035,6 @@ class EventRegistrationController extends Controller
         ]);
     }
 }
+
+
+
