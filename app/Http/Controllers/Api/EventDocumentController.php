@@ -226,11 +226,6 @@ public function publicAnnouncements()
      */
     public function diplomaData(Event $event)
     {
-        abort_unless(
-            $event->status === 'completed',
-            422,
-            'Dyplomy są dostępne dopiero po zakończeniu zawodów.'
-        );
 
         $data = $this->buildDocumentData($event);
         $tieGroups = $this->buildTieGroups($data['competitions']);
@@ -306,11 +301,6 @@ public function publicAnnouncements()
      */
     public function diplomaPdf(Request $request, Event $event)
     {
-        abort_unless(
-            $event->status === 'completed',
-            422,
-            'Dyplomy są dostępne dopiero po zakończeniu zawodów.'
-        );
 
         $validated = $request->validate([
             'competition_id' => ['nullable', 'integer', 'required_without:all_competitions'],
@@ -396,9 +386,16 @@ public function publicAnnouncements()
             'Brak zawodników na miejscach I-III z rozstrzygniętą klasyfikacją.'
         );
 
+        $assignment = \App\Models\EventDiplomaTemplate::where('event_id', $event->id)->first();
+        $defaultTemplate = \App\Models\DiplomaTemplate::where('name', 'Klasyczny')->first();
+        $layout = $assignment?->template_snapshot
+            ?? $defaultTemplate?->layout
+            ?? ['elements' => []];
+
         $pdf = Pdf::loadView('pdf.event-diplomas', [
             'event' => $event,
             'diplomas' => $diplomas,
+            'layout' => $layout,
         ])
             ->setPaper('a4', 'portrait')
             ->setOptions([
@@ -1077,15 +1074,75 @@ public function publicAnnouncements()
 
         foreach ($activeRows as $row) {
             if ($type === 'poper') {
-                if (($row['final_time_ms'] ?? null) === null) {
+                if (
+                    ($row['raw_time_ms'] ?? null) === null ||
+                    ($row['final_time_ms'] ?? null) === null
+                ) {
                     return false;
                 }
 
                 continue;
             }
 
+            $totalPoints = $row['total_points'] ?? null;
+            $totalX10 = $row['total_x10'] ?? null;
+
+            if ($totalPoints === null || $totalX10 === null) {
+                return false;
+            }
+
+            $expectedSeriesCount = max(
+                1,
+                (int) ($competition['series_count'] ?? 1)
+            );
+
+            $series = $row['series'] ?? [];
+            $seriesByNumber = [];
+
+            foreach ($series as $seriesRow) {
+                $number = (int) ($seriesRow['number'] ?? 0);
+
+                if (
+                    $number < 1 ||
+                    $number > $expectedSeriesCount ||
+                    isset($seriesByNumber[$number]) ||
+                    !array_key_exists('points', $seriesRow) ||
+                    $seriesRow['points'] === null ||
+                    !array_key_exists('x10', $seriesRow) ||
+                    $seriesRow['x10'] === null
+                ) {
+                    return false;
+                }
+
+                if (
+                    (int) $seriesRow['points'] < 0 ||
+                    (int) $seriesRow['x10'] < 0
+                ) {
+                    return false;
+                }
+
+                $seriesByNumber[$number] = $seriesRow;
+            }
+
+            if (count($seriesByNumber) !== $expectedSeriesCount) {
+                return false;
+            }
+
+            $sumPoints = 0;
+            $sumX10 = 0;
+
+            for ($number = 1; $number <= $expectedSeriesCount; $number++) {
+                if (!isset($seriesByNumber[$number])) {
+                    return false;
+                }
+
+                $sumPoints += (int) $seriesByNumber[$number]['points'];
+                $sumX10 += (int) $seriesByNumber[$number]['x10'];
+            }
+
             if (
-                ($row['total_points'] ?? null) === null
+                (int) $totalPoints !== $sumPoints ||
+                (int) $totalX10 !== $sumX10
             ) {
                 return false;
             }
@@ -1093,6 +1150,7 @@ public function publicAnnouncements()
 
         return true;
     }
+
     private function buildDocumentData(Event $event): array
     {
         $event->load([
@@ -1428,5 +1486,6 @@ public function publicAnnouncements()
         return $a <=> $b;
     }
 }
+
 
 

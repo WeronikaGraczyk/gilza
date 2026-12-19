@@ -11,6 +11,7 @@ use App\Models\EventCompetition;
 use App\Models\EventRegistration;
 use App\Models\EventStart;
 use App\Models\Result;
+use App\Models\ResultSeries;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -157,7 +158,7 @@ class DiplomasWorkflowTest extends TestCase
             'status' => 'active',
         ]);
 
-        Result::create([
+        $result = Result::create([
             'event_start_id' => $start->id,
             'points' => $points,
             'x10' => $x10,
@@ -166,20 +167,33 @@ class DiplomasWorkflowTest extends TestCase
             'entered_at' => now(),
         ]);
 
+        ResultSeries::create([
+            'result_id' => $result->id,
+            'series_number' => 1,
+            'points' => $points,
+            'x10' => $x10,
+        ]);
+
         return $start;
     }
 
-    public function test_diploma_data_is_unavailable_before_event_completion(): void
+    public function test_diplomas_are_available_before_event_completion_when_results_are_complete(): void
     {
         $event = $this->makeEvent('Zawody jeszcze trwają', 'in_progress');
 
-        $this->getJson('/api/events/' . $event->id . '/diplomas')
-            ->assertStatus(422);
-
         $competition = $this->makeCompetition();
+        $competition->event_id = $event->id;
+        $competition->save();
+
+        $this->makeStart($competition, 'Jan', 'Kowalski', 950, 5);
+
+        $this->getJson('/api/events/' . $event->id . '/diplomas')
+            ->assertOk()
+            ->assertJsonPath('competitions.0.ready_for_diplomas', true);
 
         $this->get('/api/events/' . $event->id . '/diplomas/pdf?competition_id=' . $competition->id)
-            ->assertStatus(422);
+            ->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
     }
 
     public function test_diploma_data_returns_classification_from_registration_snapshots(): void
@@ -298,3 +312,5 @@ class DiplomasWorkflowTest extends TestCase
         )->assertStatus(422);
     }
 }
+
+

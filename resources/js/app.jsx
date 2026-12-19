@@ -43,6 +43,7 @@ import DataModule from "@/modules";
 import ClubFeesModule from "@/club-fees";
 import RefereesModule from "@/referees";
 import DiplomasModule from "@/diplomas";
+import DiplomaTemplatesModule from "@/diploma-templates";
 import PaymentsModule from "@/payments";
 import ReportsModule from "@/reports";
 import SettingsModule from "@/settings";
@@ -69,6 +70,7 @@ const navigation = [
             { label: "Raporty", icon: BarChart3 },
 
             { label: "Dyplomy", icon: Award },
+            { label: "Szablony dyplomów", icon: Award, adminOnly: true },
             { label: "Komunikaty", icon: FileText, adminOnly: true },
         ],
     },
@@ -1534,6 +1536,16 @@ function Dashboard({ user, onLogout, page, onNavigate, token }) {
                     <main className="mx-auto max-w-[1600px] p-4 sm:p-8">
                         <DiplomasModule token={token} />
                     </main>
+                ) : page === "Szablony dyplomów" ? (
+                    <main className="mx-auto max-w-[1600px] p-4 sm:p-8">
+                        {user?.role === "admin" ? (
+                            <DiplomaTemplatesModule token={token} />
+                        ) : (
+                            <div className="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-700">
+                                Brak uprawnień do edycji szablonów dyplomów.
+                            </div>
+                        )}
+                    </main>
                 ) : (
                     page === "Zawody" ||
                     page === "Rejestracja" ||
@@ -1949,5 +1961,7 @@ root.render(
         <App />
     </TooltipProvider>
 );
+
+
 
 

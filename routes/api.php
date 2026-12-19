@@ -399,3 +399,24 @@ Route::middleware([
         [EventLicenseVerificationController::class, 'manual']
     );
 });
+ 
+// Biblioteka szablonów dyplomów — tylko administrator.
+Route::middleware([
+    'auth:sanctum',
+    \App\Http\Middleware\EnsureUserHasRole::class . ':admin',
+])->group(function () {
+    Route::get('/diploma-templates', [\App\Http\Controllers\Api\DiplomaTemplateController::class, 'index']);
+    Route::post('/diploma-templates', [\App\Http\Controllers\Api\DiplomaTemplateController::class, 'store']);
+    Route::get('/diploma-templates/{template}', [\App\Http\Controllers\Api\DiplomaTemplateController::class, 'show']);
+    Route::put('/diploma-templates/{template}', [\App\Http\Controllers\Api\DiplomaTemplateController::class, 'update']);
+    Route::delete('/diploma-templates/{template}', [\App\Http\Controllers\Api\DiplomaTemplateController::class, 'destroy']);
+});
+
+// Odczyt i przypisanie szablonu do zawodów — administrator i operator.
+Route::middleware([
+    'auth:sanctum',
+    \App\Http\Middleware\EnsureUserHasRole::class . ':admin,operator',
+])->group(function () {
+    Route::get('/events/{event}/diploma-template', [\App\Http\Controllers\Api\DiplomaTemplateController::class, 'eventTemplate']);
+    Route::put('/events/{event}/diploma-template', [\App\Http\Controllers\Api\DiplomaTemplateController::class, 'saveEventTemplate']);
+});

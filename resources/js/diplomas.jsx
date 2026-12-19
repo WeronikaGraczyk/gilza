@@ -1,21 +1,37 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Award, Download, RefreshCw, AlertCircle, CheckCircle2 } from "lucide-react";
+import {
+    Award,
+    Download,
+    RefreshCw,
+    AlertCircle,
+    CheckCircle2,
+    LayoutTemplate,
+    Save
+} from "lucide-react";
 
 export default function DiplomasModule({ token }) {
     const [events, setEvents] = useState([]);
     const [eventId, setEventId] = useState("");
     const [competitions, setCompetitions] = useState([]);
     const [competitionId, setCompetitionId] = useState("");
+
+    const [templates, setTemplates] = useState([]);
+    const [templateId, setTemplateId] = useState("");
+    const [savingTemplate, setSavingTemplate] = useState(false);
+
     const [loading, setLoading] = useState(false);
     const [downloading, setDownloading] = useState("");
     const [error, setError] = useState("");
     const [message, setMessage] = useState("");
 
-    const api = useCallback(async (url) => {
+    const api = useCallback(async (url, options = {}) => {
         const response = await fetch(url, {
+            ...options,
             headers: {
                 Accept: "application/json",
                 Authorization: `Bearer ${token}`,
+                ...(options.body ? { "Content-Type": "application/json" } : {}),
+                ...options.headers,
             },
         });
 
@@ -43,6 +59,10 @@ export default function DiplomasModule({ token }) {
             if (completed.length && !eventId) {
                 setEventId(String(completed[0].id));
             }
+
+            if (!completed.length) {
+                setEventId("");
+            }
         } catch (err) {
             setError(err.message);
         } finally {
@@ -54,6 +74,8 @@ export default function DiplomasModule({ token }) {
         if (!eventId) {
             setCompetitions([]);
             setCompetitionId("");
+            setTemplates([]);
+            setTemplateId("");
             return;
         }
 
@@ -62,8 +84,12 @@ export default function DiplomasModule({ token }) {
         setMessage("");
 
         try {
-            const response = await api(`/api/events/${eventId}/diplomas`);
-            const list = response.competitions || [];
+            const [diplomaResponse, templateResponse] = await Promise.all([
+                api(`/api/events/${eventId}/diplomas`),
+                api(`/api/events/${eventId}/diploma-template`),
+            ]);
+
+            const list = diplomaResponse.competitions || [];
 
             setCompetitions(list);
             setCompetitionId(current =>
@@ -71,10 +97,24 @@ export default function DiplomasModule({ token }) {
                     ? current
                     : (list.length ? String(list[0].id) : "")
             );
+
+            const availableTemplates = templateResponse.templates || [];
+            setTemplates(availableTemplates);
+
+            const assignedId = templateResponse.assignment?.template_id
+                ?? templateResponse.default_template_id;
+
+            const validId = availableTemplates.some(
+                item => String(item.id) === String(assignedId)
+            );
+
+            setTemplateId(validId ? String(assignedId) : "");
         } catch (err) {
             setError(err.message);
             setCompetitions([]);
             setCompetitionId("");
+            setTemplates([]);
+            setTemplateId("");
         } finally {
             setLoading(false);
         }
@@ -92,10 +132,45 @@ export default function DiplomasModule({ token }) {
         item => String(item.id) === competitionId
     );
 
+    const selectedTemplate = templates.find(
+        item => String(item.id) === templateId
+    );
+
     const totalDiplomas = competitions.reduce(
         (sum, item) => sum + (item.rows || []).length,
         0
     );
+
+    async function saveTemplateAssignment(nextTemplateId) {
+        if (!eventId || !nextTemplateId) return;
+
+        setSavingTemplate(true);
+        setError("");
+        setMessage("");
+
+        try {
+            const response = await api(
+                `/api/events/${eventId}/diploma-template`,
+                {
+                    method: "PUT",
+                    body: JSON.stringify({
+                        template_id: Number(nextTemplateId),
+                    }),
+                }
+            );
+
+            setTemplateId(String(nextTemplateId));
+
+            setMessage(
+                response.message ||
+                "Szablon został przypisany do zawodów."
+            );
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setSavingTemplate(false);
+        }
+    }
 
     async function downloadPdf(allCompetitions = false) {
         if (!eventId || (!allCompetitions && !competitionId)) return;
@@ -126,7 +201,9 @@ export default function DiplomasModule({ token }) {
 
             if (!response.ok) {
                 const data = await response.json().catch(() => ({}));
-                throw new Error(data.message || "Nie udało się wygenerować dyplomów.");
+                throw new Error(
+                    data.message || "Nie udało się wygenerować dyplomów."
+                );
             }
 
             const blob = await response.blob();
@@ -164,7 +241,9 @@ export default function DiplomasModule({ token }) {
                         <Award size={23} />
                     </div>
                     <div>
-                        <h2 className="text-2xl font-bold text-slate-950">Dyplomy</h2>
+                        <h2 className="text-2xl font-bold text-slate-950">
+                            Dyplomy
+                        </h2>
                         <p className="mt-1 text-sm text-slate-500">
                             Dyplomy za I, II i III miejsce w konkurencjach
                         </p>
@@ -212,11 +291,64 @@ export default function DiplomasModule({ token }) {
                     </div>
                 </div>
 
+                <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <div className="mb-3 flex items-center gap-2">
+                        <LayoutTemplate size={18} className="text-slate-600" />
+                        <h3 className="text-sm font-semibold text-slate-900">
+                            Układ dyplomów
+                        </h3>
+                    </div>
+
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                        <div className="min-w-0 flex-1">
+                            <label className="mb-2 block text-sm font-medium text-slate-700">
+                                Szablon dla wybranych zawodów
+                            </label>
+                            <select
+                                value={templateId}
+                                onChange={event => saveTemplateAssignment(event.target.value)}
+                                disabled={!eventId || !templates.length || savingTemplate || loading}
+                                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm disabled:bg-slate-100"
+                            >
+                                <option value="">Wybierz szablon</option>
+                                {templates.map(template => (
+                                    <option key={template.id} value={template.id}>
+                                        {template.name}
+                                        {template.is_system ? " (systemowy)" : ""}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+
+                        <div className="flex items-center gap-2 text-sm text-slate-500">
+                            {savingTemplate ? (
+                                <>
+                                    <RefreshCw size={16} className="animate-spin" />
+                                    Zapisywanie...
+                                </>
+                            ) : selectedTemplate ? (
+                                <>
+                                    <CheckCircle2 size={16} className="text-emerald-600" />
+                                    {selectedTemplate.name}
+                                </>
+                            ) : (
+                                "Brak wybranego szablonu"
+                            )}
+                        </div>
+                    </div>
+
+                    <p className="mt-3 text-xs leading-5 text-slate-500">
+                        Zmiana szablonu zapisuje jego aktualny układ jako kopię
+                        przypisaną do tych zawodów. Wszystkie miejsca I-III
+                        korzystają z tego samego układu.
+                    </p>
+                </div>
+
                 <div className="mt-4 flex flex-wrap items-center gap-3">
                     <button
                         type="button"
                         onClick={loadDiplomaData}
-                        disabled={!eventId || loading || !!downloading}
+                        disabled={!eventId || loading || !!downloading || savingTemplate}
                         className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                     >
                         <RefreshCw size={16} />
@@ -226,7 +358,7 @@ export default function DiplomasModule({ token }) {
                     <button
                         type="button"
                         onClick={() => downloadPdf(false)}
-                        disabled={!selectedCompetition?.rows?.length || !!downloading || loading}
+                        disabled={!selectedCompetition?.rows?.length || !!downloading || loading || savingTemplate}
                         className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
                     >
                         <Download size={16} />
@@ -238,7 +370,7 @@ export default function DiplomasModule({ token }) {
                     <button
                         type="button"
                         onClick={() => downloadPdf(true)}
-                        disabled={!totalDiplomas || !!downloading || loading}
+                        disabled={!totalDiplomas || !!downloading || loading || savingTemplate}
                         className="inline-flex items-center gap-2 rounded-lg bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
                     >
                         <Download size={16} />
@@ -276,7 +408,8 @@ export default function DiplomasModule({ token }) {
                             {selectedCompetition.name}
                         </h3>
                         <p className="mt-1 text-xs text-slate-500">
-                            Dyplomy do wydrukowania: {selectedCompetition.rows.length} (wyłącznie miejsca I-III)
+                            Dyplomy do wydrukowania: {selectedCompetition.rows.length}
+                            {" "}(wyłącznie miejsca I-III)
                         </p>
                     </div>
 
@@ -303,14 +436,17 @@ export default function DiplomasModule({ token }) {
                         </div>
                     ) : (
                         <p className="p-5 text-sm text-slate-500">
-                            W tej konkurencji nie ma zawodników na miejscach I-III z rozstrzygniętą klasyfikacją.
+                            W tej konkurencji nie ma zawodników na miejscach I-III
+                            z rozstrzygniętą klasyfikacją.
                         </p>
                     )}
                 </section>
             )}
 
             {loading && (
-                <p className="text-sm text-slate-500">Ładowanie danych...</p>
+                <p className="text-sm text-slate-500">
+                    Ładowanie danych...
+                </p>
             )}
         </div>
     );
