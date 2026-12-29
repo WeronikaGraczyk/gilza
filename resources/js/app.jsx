@@ -41,6 +41,7 @@ import EventDocumentsModule from "@/event-documents";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import DataModule from "@/modules";
 import ClubFeesModule from "@/club-fees";
+import AthleteImportModule from "@/athlete-import";
 import RefereesModule from "@/referees";
 import DiplomasModule from "@/diplomas";
 import DiplomaTemplatesModule from "@/diploma-templates";
@@ -80,6 +81,7 @@ const navigation = [
             { label: "Sędziowie", icon: UserRound },
             { label: "Ustawienia", icon: Settings },
 { label: "Opłaty klubowe", icon: Wallet, adminOnly: true },
+            { label: "Import zawodników", icon: Users, adminOnly: true },
             { label: "Zamykanie zawodów", icon: LockKeyhole, adminOnly: true },
         ],
     },
@@ -1586,6 +1588,16 @@ function Dashboard({ user, onLogout, page, onNavigate, token }) {
                 ) : page === "Zamykanie zawodów" ? (
                     <main className="mx-auto max-w-[1600px] p-4 sm:p-8">
                         <ClosureModule token={token} user={user} />
+                    </main>
+                ) : page === "Import zawodników" ? (
+                    <main className="mx-auto max-w-[1600px] p-4 sm:p-8">
+                        {user?.role === "admin" ? (
+                            <AthleteImportModule token={token} />
+                        ) : (
+                            <div className="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-700">
+                                Brak uprawnień do importowania zawodników.
+                            </div>
+                        )}
                     </main>
                 ) : page === "Opłaty klubowe" ? (
                     <main className="mx-auto max-w-[1600px] p-4 sm:p-8">

@@ -152,7 +152,7 @@ class EventLicenseVerificationWorkflowTest extends TestCase
             $athlete->license_number,
             $athlete->numeric_license_number,
             $athlete->card_uid,
-            $athlete->club->short_name,
+            $athlete->club->name,
             $athlete->club->pzss_club_id,
         ], JSON_THROW_ON_ERROR);
     }

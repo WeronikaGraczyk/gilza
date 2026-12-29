@@ -443,7 +443,7 @@ async function startEdit(event) {
     const selectedCount = Object.values(selected).filter(x => x.checked).length;
 
     return (
-        <div className="space-y-6">
+        <div className="gilza-events space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
                     <h1 className="text-2xl font-bold tracking-tight text-slate-950">
@@ -1064,5 +1064,6 @@ async function startEdit(event) {
         </div>
     );
 }
+
 
 

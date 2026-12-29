@@ -55,7 +55,7 @@ public function store(Request $request)
         'club_id' => ['required', 'integer', 'exists:clubs,id,is_active,1'],
         'first_name' => ['required', 'string', 'max:120'],
         'last_name' => ['required', 'string', 'max:120'],
-        'license_number' => ['required', 'string', 'max:80', 'alpha_num', 'unique:athletes,license_number'],
+        'license_number' => ['required', 'string', 'max:80', 'regex:/^[A-Za-z0-9-]+$/', 'unique:athletes,license_number'],
         'numeric_license_number' => ['nullable', 'string', 'max:80', 'unique:athletes,numeric_license_number'],
         'card_uid' => ['nullable', 'string', 'max:120', 'unique:athletes,card_uid'],
         'phone' => ['nullable', 'string', 'max:40'],
@@ -140,7 +140,7 @@ public function update(Request $request, Athlete $athlete)
         'first_name' => ['required', 'string', 'max:120'],
         'last_name' => ['required', 'string', 'max:120'],
         'license_number' => [
-            'required', 'string', 'max:80', 'alpha_num',
+            'required', 'string', 'max:80', 'regex:/^[A-Za-z0-9-]+$/',
             Rule::unique('athletes', 'license_number')->ignore($athlete->id),
         ],
         'numeric_license_number' => [

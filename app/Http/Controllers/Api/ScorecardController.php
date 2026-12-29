@@ -241,21 +241,25 @@ class ScorecardController extends Controller
                 []
             );
 
+            $oldPoints = $result->points === null ? null : (int) $result->points;
+            $oldX10 = $result->x10 === null ? null : (int) $result->x10;
+
             if (isset($data['series'])) {
                 $pointsTotal = 0;
                 $x10Total = 0;
                 $allPointsEntered = true;
-                $allX10Entered = true;
 
                 foreach ($data['series'] as $index => $series) {
                     $points = $series['points'] ?? null;
-                    $x10 = $series['x10'] ?? null;
+                    $x10 = (int) ($series['x10'] ?? 0);
 
-                    if ($points === null) $allPointsEntered = false;
-                    else $pointsTotal += $points;
+                    if ($points === null) {
+                        $allPointsEntered = false;
+                    } else {
+                        $pointsTotal += (int) $points;
+                    }
 
-                    if ($x10 === null) $allX10Entered = false;
-                    else $x10Total += $x10;
+                    $x10Total += $x10;
 
                     $result->series()->updateOrCreate(
                         ['series_number' => $index + 1],
@@ -264,15 +268,56 @@ class ScorecardController extends Controller
                 }
 
                 $result->points = $allPointsEntered ? $pointsTotal : null;
-                $result->x10 = $allX10Entered ? $x10Total : null;
+                $result->x10 = $x10Total;
             } else {
                 $result->points = $data['points'] ?? null;
-                $result->x10 = $data['x10'] ?? null;
+                $result->x10 = (int) ($data['x10'] ?? 0);
+            }
+
+            $newPoints = $result->points === null ? null : (int) $result->points;
+            $newX10 = $result->x10 === null ? null : (int) $result->x10;
+
+            $scoreChanged = $oldPoints !== $newPoints || $oldX10 !== $newX10;
+
+            if ($scoreChanged) {
+                $result->manual_order = null;
             }
 
             $result->entered_by = $request->user()->id;
             $result->entered_at = now();
             $result->save();
+
+            if ($scoreChanged) {
+                $activeStartIds = EventStart::where(
+                    'event_competition_id',
+                    $lockedStart->event_competition_id
+                )
+                    ->where('status', 'active')
+                    ->pluck('id');
+
+                $affectedResultIds = Result::whereIn('event_start_id', $activeStartIds)
+                    ->get()
+                    ->filter(function ($row) use ($oldPoints, $oldX10, $newPoints, $newX10) {
+                        $rowPoints = $row->points === null ? null : (int) $row->points;
+                        $rowX10 = $row->x10 === null ? null : (int) $row->x10;
+
+                        $matchesOldScore = $oldPoints !== null
+                            && $rowPoints === $oldPoints
+                            && $rowX10 === $oldX10;
+
+                        $matchesNewScore = $newPoints !== null
+                            && $rowPoints === $newPoints
+                            && $rowX10 === $newX10;
+
+                        return $matchesOldScore || $matchesNewScore;
+                    })
+                    ->pluck('id');
+
+                if ($affectedResultIds->isNotEmpty()) {
+                    Result::whereIn('id', $affectedResultIds)
+                        ->update(['manual_order' => null]);
+                }
+            }
 
             return $result->load('series');
         });

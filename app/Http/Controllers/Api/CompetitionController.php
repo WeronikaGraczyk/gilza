@@ -107,6 +107,10 @@ class CompetitionController extends Controller
             ],
             'name' => ['required', 'string', 'max:180'],
             'type' => ['required', Rule::in(['standard', 'poper'])],
+            'discipline' => [
+                'required',
+                Rule::in(['rifle', 'pistol', 'shotgun']),
+            ],
 
             'shots_count' => [
                 'required',

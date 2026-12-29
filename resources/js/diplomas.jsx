@@ -50,17 +50,15 @@ export default function DiplomasModule({ token }) {
 
         try {
             const response = await api("/api/events?per_page=100");
-            const completed = (response.data || []).filter(
-                event => event.status === "completed"
-            );
+            const availableEvents = response.data || [];
 
-            setEvents(completed);
+            setEvents(availableEvents);
 
-            if (completed.length && !eventId) {
-                setEventId(String(completed[0].id));
+            if (availableEvents.length && !eventId) {
+                setEventId(String(availableEvents[0].id));
             }
 
-            if (!completed.length) {
+            if (!availableEvents.length) {
                 setEventId("");
             }
         } catch (err) {

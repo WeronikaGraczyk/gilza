@@ -257,6 +257,7 @@ class EventController extends Controller
                 'code' => $competition->code,
                 'name' => $competition->name,
                 'type' => $competition->type,
+                'discipline' => $competition->discipline,
                 'shots_count' => $competition->shots_count,
                 'scored_shots' => $competition->scored_shots,
                 'max_points_per_series' => $competition->max_points_per_series,

@@ -114,12 +114,14 @@ class EventRegistrationWorkflowTest extends TestCase
 
     private function makeCompetition(
         string $type = 'standard',
-        int $price = 5000
+        int $price = 5000,
+        string $discipline = 'rifle'
     ): Competition {
         return Competition::create([
             'code' => Str::upper(Str::random(12)),
             'name' => 'Konkurencja testowa',
             'type' => $type,
+            'discipline' => $discipline,
             'shots_count' => 10,
             'scored_shots' => 10,
             'max_points_per_series' => 100,
@@ -129,7 +131,6 @@ class EventRegistrationWorkflowTest extends TestCase
             'is_active' => true,
         ]);
     }
-
     private function attachCompetition(
         Event $event,
         Competition $competition,
@@ -149,6 +150,7 @@ class EventRegistrationWorkflowTest extends TestCase
                 'code' => $competition->code,
                 'name' => $competition->name,
                 'type' => $competition->type,
+                'discipline' => $competition->discipline,
                 'shots_count' => $competition->shots_count,
                 'scored_shots' => $competition->scored_shots,
                 'max_points_per_series' => $competition->max_points_per_series,
@@ -620,6 +622,69 @@ return $response;
 
         $this->assertDatabaseCount('event_registrations', 0);
         $this->assertDatabaseCount('payments', 0);
+    }
+
+    public function test_eight_start_set_uses_normal_cash_registration(): void
+    {
+        $event = $this->makeEvent('Zestaw ośmiu startów');
+        $athlete = $this->makeAthlete();
+
+        $competitionIds = [];
+        $disciplines = [
+            'rifle', 'rifle', 'rifle', 'rifle',
+            'pistol', 'pistol',
+            'shotgun', 'shotgun',
+        ];
+
+        foreach ($disciplines as $discipline) {
+            $competition = $this->makeCompetition(
+                'standard',
+                5000,
+                $discipline
+            );
+
+            $eventCompetition = $this->attachCompetition(
+                $event,
+                $competition
+            );
+
+            $competitionIds[] = $eventCompetition->id;
+
+            $this->assertSame(
+                $discipline,
+                $eventCompetition->fresh()->configuration_snapshot['discipline']
+            );
+        }
+
+        $response = $this->register(
+            $event,
+            $athlete,
+            $competitionIds
+        );
+
+        $response->assertCreated()
+            ->assertJsonPath('data.paid_cents', 40000)
+            ->assertJsonPath('data.refunded_cents', 0);
+
+        $registrationId = $response->json('data.id');
+
+        $this->assertSame(
+            8,
+            EventStart::where('event_registration_id', $registrationId)->count()
+        );
+
+        $this->assertSame(
+            8,
+            PaymentAllocation::whereHas('payment', function ($query) use ($registrationId) {
+                $query->where('event_registration_id', $registrationId);
+            })->count()
+        );
+
+        $this->assertDatabaseHas('payments', [
+            'event_registration_id' => $registrationId,
+            'amount_cents' => 40000,
+            'method' => 'cash',
+        ]);
     }
 }
 

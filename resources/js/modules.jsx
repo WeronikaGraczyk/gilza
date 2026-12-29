@@ -425,6 +425,7 @@ const emptyCompetition = {
     code: "",
     name: "",
     type: "standard",
+    discipline: "rifle",
     shots_count: "10",
     scored_shots: "10",
     max_points_per_series: "100",
@@ -515,6 +516,7 @@ function CompetitionModule({ token, user }) {
             code: item.code || "",
             name: item.name || "",
             type: item.type || "standard",
+            discipline: item.discipline || "rifle",
             shots_count: String(item.shots_count ?? 10),
             scored_shots: String(item.scored_shots ?? 10),
             max_points_per_series: String(item.max_points_per_series ?? 100),
@@ -540,6 +542,7 @@ function CompetitionModule({ token, user }) {
                 code: form.code.trim().toUpperCase(),
                 name: form.name.trim(),
                 type: form.type,
+                discipline: form.discipline,
                 shots_count: Number(form.shots_count),
                 scored_shots: Number(form.scored_shots),
                 max_points_per_series: Number(form.max_points_per_series),
@@ -694,6 +697,20 @@ function CompetitionModule({ token, user }) {
                                 >
                                     <option value="standard">Standardowa – punktowa</option>
                                     <option value="poper">POPER – czasowa</option>
+                                </select>
+                            </label>
+
+                            <label className="space-y-1.5">
+                                <span className="text-sm font-medium text-slate-700">Dyscyplina</span>
+                                <select
+                                    required
+                                    value={form.discipline}
+                                    onChange={e => updateField("discipline", e.target.value)}
+                                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm"
+                                >
+                                    <option value="rifle">Karabin</option>
+                                    <option value="pistol">Pistolet</option>
+                                    <option value="shotgun">Strzelba</option>
                                 </select>
                             </label>
 
@@ -853,6 +870,7 @@ function CompetitionModule({ token, user }) {
                             <tr>
                                 <th className="px-5 py-3">Kod / nazwa</th>
                                 <th className="px-5 py-3">Rodzaj</th>
+                                <th className="px-5 py-3">Dyscyplina</th>
                                 <th className="px-5 py-3">Parametry</th>
                                 <th className="px-5 py-3">Cena</th>
                                 <th className="px-5 py-3">Status</th>
@@ -862,13 +880,13 @@ function CompetitionModule({ token, user }) {
                         <tbody className="divide-y divide-slate-100">
                             {loading ? (
                                 <tr>
-                                    <td colSpan={isAdmin ? 6 : 5} className="px-5 py-10 text-center text-slate-500">
+                                    <td colSpan={isAdmin ? 7 : 6} className="px-5 py-10 text-center text-slate-500">
                                         Ładowanie konkurencji...
                                     </td>
                                 </tr>
                             ) : items.length === 0 ? (
                                 <tr>
-                                    <td colSpan={isAdmin ? 6 : 5} className="px-5 py-10 text-center text-slate-500">
+                                    <td colSpan={isAdmin ? 7 : 6} className="px-5 py-10 text-center text-slate-500">
                                         Brak konkurencji do wyświetlenia.
                                     </td>
                                 </tr>
@@ -885,6 +903,15 @@ function CompetitionModule({ token, user }) {
                                                 : "bg-blue-50 text-blue-700"
                                         }`}>
                                             {item.type === "poper" ? "POPER" : "Standardowa"}
+                                        </span>
+                                    </td>
+                                    <td className="px-5 py-4">
+                                        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
+                                            {{
+                                                rifle: "Karabin",
+                                                pistol: "Pistolet",
+                                                shotgun: "Strzelba",
+                                            }[item.discipline] || "Nieprzypisana"}
                                         </span>
                                     </td>
                                     <td className="px-5 py-4 text-slate-600">

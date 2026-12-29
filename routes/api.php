@@ -420,3 +420,20 @@ Route::middleware([
     Route::get('/events/{event}/diploma-template', [\App\Http\Controllers\Api\DiplomaTemplateController::class, 'eventTemplate']);
     Route::put('/events/{event}/diploma-template', [\App\Http\Controllers\Api\DiplomaTemplateController::class, 'saveEventTemplate']);
 });
+
+
+// IMPORT ZAWODNIKOW - TYLKO ADMINISTRATOR
+Route::middleware([
+    'auth:sanctum',
+    \App\Http\Middleware\EnsureUserHasRole::class . ':admin',
+])->prefix('admin')->group(function () {
+    Route::post('/athlete-import/preview', [
+        \App\Http\Controllers\Api\AthleteImportController::class,
+        'preview',
+    ])->middleware('throttle:20,1');
+
+    Route::post('/athlete-import/import', [
+        \App\Http\Controllers\Api\AthleteImportController::class,
+        'store',
+    ])->middleware('throttle:10,1');
+});

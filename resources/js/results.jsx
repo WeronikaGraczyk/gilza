@@ -230,8 +230,8 @@ const openManualEntry = async () => {
             item => item.name === selectedCompetition
         );
 
-        if (!competition || !competition.ready_for_diplomas) {
-            setError("Ta konkurencja nie jest jeszcze gotowa do wydruku dyplomów.");
+        if (!competition) {
+            setError("Nie znaleziono danych dyplomów dla wybranej konkurencji. Odśwież klasyfikację.");
             return;
         }
 
@@ -742,7 +742,7 @@ const openManualEntry = async () => {
     const competitionCount = competitionNames.length;
 
     return (
-        <div className="space-y-6 pb-8">
+        <div className="gilza-results space-y-6 pb-8">
             {/* Nagłówek */}
             <div className="overflow-hidden rounded-3xl bg-slate-950 text-white shadow-lg">
                 <div className="flex flex-wrap items-center justify-between gap-5 p-6 sm:p-8">
@@ -1032,11 +1032,7 @@ const openManualEntry = async () => {
                                         <button
                                             type="button"
                                             onClick={printCompetitionDiplomas}
-                                            disabled={
-                                                printingDiplomas ||
-                                                !diplomaCompetition ||
-                                                !diplomaCompetition.ready_for_diplomas
-                                            }
+                                            disabled={printingDiplomas || !diplomaCompetition}
                                             title={
                                                 !diplomaCompetition?.results_complete
                                                     ? "Najpierw wpisz wyniki wszystkim zawodnikom."

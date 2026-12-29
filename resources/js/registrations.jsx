@@ -1,3 +1,5 @@
+import { createStartSet } from "./utils/startSet.mjs";
+import { parsePzssQrPayload, matchesPzssAthlete, normalizePzssClubName } from "./utils/pzssQr.mjs";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     Search, RefreshCw, UserPlus, CreditCard, X, AlertCircle,
@@ -23,6 +25,7 @@ export default function RegistrationModule({ token, user, initialEventId }) {
     const [freeRefereeStartsRemaining, setFreeRefereeStartsRemaining] = useState(0);
 
     const [description, setDescription] = useState("");
+    const [setPreviewIds, setSetPreviewIds] = useState([]);
 
     // Weryfikacja licencji zawodnika.
     const [qrPayload, setQrPayload] = useState("");
@@ -30,10 +33,17 @@ export default function RegistrationModule({ token, user, initialEventId }) {
     const [licenseChecking, setLicenseChecking] = useState(false);
     const [scannerOpen, setScannerOpen] = useState(false);
     const [manualNotes, setManualNotes] = useState("");
+    const [qrAthleteDraft, setQrAthleteDraft] = useState(null);
+    const [qrClubs, setQrClubs] = useState([]);
+    const [qrClubId, setQrClubId] = useState("");
+    const [qrAthleteSaving, setQrAthleteSaving] = useState(false);
+    const preserveQrAfterAthleteChangeRef = useRef(false);
 
     const videoRef = useRef(null);
     const streamRef = useRef(null);
     const scanFrameRef = useRef(null);
+    const athleteSearchInputRef = useRef(null);
+    const lastQrScanRef = useRef({ value: "", at: 0 });
 
     const [transferDialog, setTransferDialog] = useState(null);
     const [transferTargetEventId, setTransferTargetEventId] = useState("");
@@ -54,6 +64,18 @@ useModalEscape(
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
     const [message, setMessage] = useState("");
+
+    // Po wejściu do rejestracji i po wyczyszczeniu zawodnika
+    // kursor automatycznie wraca do pola wyszukiwania.
+    useEffect(() => {
+        if (athlete || qrAthleteDraft) return;
+
+        const frame = window.requestAnimationFrame(() => {
+            athleteSearchInputRef.current?.focus({ preventScroll: true });
+        });
+
+        return () => window.cancelAnimationFrame(frame);
+    }, [athlete, qrAthleteDraft]);
 
     const api = useCallback(async (url, options = {}) => {
         const response = await fetch(url, {
@@ -92,8 +114,8 @@ useModalEscape(
         setScannerOpen(false);
     }
 
-    const verifyQrPayload = useCallback(async payload => {
-        if (!athlete || !eventId || !payload.trim()) {
+    const verifyQrPayload = useCallback(async (payload, targetAthlete = athlete) => {
+        if (!targetAthlete || !eventId || !payload.trim()) {
             setError("Wybierz zawodnika i podaj treść kodu QR.");
             return;
         }
@@ -112,7 +134,7 @@ useModalEscape(
                 {
                     method: "POST",
                     body: JSON.stringify({
-                        athlete_id: athlete.id,
+                        athlete_id: targetAthlete.id,
                         qr_payload: payload.trim(),
                     }),
                 }
@@ -135,6 +157,220 @@ useModalEscape(
         }
     }, [api, athlete, eventId]);
 
+    async function handlePzssQrScan(rawPayload) {
+        const payload = String(rawPayload ?? "").trim();
+        const qr = parsePzssQrPayload(payload);
+
+        if (!qr) return;
+
+        // Skaner może wysłać Enter zaraz po ostatnim znaku.
+        // Nie przetwarzamy wtedy tego samego QR drugi raz.
+        const now = Date.now();
+
+        if (
+            lastQrScanRef.current.value === payload &&
+            now - lastQrScanRef.current.at < 2000
+        ) {
+            return;
+        }
+
+        lastQrScanRef.current = { value: payload, at: now };
+
+        if (!eventId) {
+            setError("Najpierw wybierz zawody, do których chcesz zapisać zawodnika.");
+            return;
+        }
+
+        setError("");
+        setMessage("");
+        setLicenseCheck(null);
+        setQrAthleteDraft(null);
+        setAthleteQuery("");
+        setAthletes([]);
+        setManualNotes("");
+        setQrPayload(payload);
+
+        try {
+            const searchValues = [
+                qr.license_number,
+                qr.license_number.replace(/[^a-z0-9]/gi, ""),
+                qr.numeric_license_number,
+                qr.card_uid,
+            ].filter(Boolean);
+
+            const uniqueSearchValues = [...new Set(searchValues)];
+
+            const responses = await Promise.all(
+                uniqueSearchValues.map(async value => {
+                    const params = new URLSearchParams({
+                        q: value,
+                        per_page: "100",
+                    });
+
+                    return api(`/api/athletes?${params}`);
+                })
+            );
+
+            const candidates = new Map();
+
+            responses.forEach(response => {
+                (response.data || []).forEach(item => {
+                    candidates.set(String(item.id), item);
+                });
+            });
+
+            const matches = [...candidates.values()].filter(item =>
+                matchesPzssAthlete(item, qr)
+            );
+
+            if (matches.length > 1) {
+                setAthleteQuery(`${qr.first_name} ${qr.last_name}`);
+                setAthletes(matches);
+                setError(
+                    "Dane QR pasują do kilku zawodników. Wybierz właściwego z listy."
+                );
+                return;
+            }
+
+            if (matches.length === 1) {
+                const found = matches[0];
+
+                if (found.is_active === false) {
+                    setError(
+                        `Znaleziono ${found.first_name} ${found.last_name}, ` +
+                        "ale zawodnik jest nieaktywny. Najpierw aktywuj go w module Zawodnicy."
+                    );
+                    return;
+                }
+
+                const existingRegistration = registrations.find(
+                    item => String(item.athlete_id) === String(found.id)
+                );
+
+                preserveQrAfterAthleteChangeRef.current =
+                    String(athlete?.id ?? "") !== String(found.id);
+
+                setAthlete(found);
+                setIsReferee(Boolean(existingRegistration?.is_referee));
+                setSelected([]);
+                setSetPreviewIds([]);
+
+                await verifyQrPayload(payload, found);
+                return;
+            }
+
+            const clubResponse = await api(
+                "/api/clubs?active=true&per_page=100"
+            );
+
+            const clubs = clubResponse.data || [];
+
+            const byPzssId = clubs.filter(
+                club =>
+                    qr.pzss_club_id &&
+                    String(club.pzss_club_id ?? "") === qr.pzss_club_id
+            );
+
+            const byName = clubs.filter(
+                club =>
+                    normalizePzssClubName(club.name) ===
+                    normalizePzssClubName(qr.club_name)
+            );
+
+            const matchedClub =
+                byPzssId.length === 1
+                    ? byPzssId[0]
+                    : byPzssId.length === 0 && byName.length === 1
+                        ? byName[0]
+                        : null;
+
+            // Jeśli wcześniej był wybrany inny zawodnik,
+            // efekt czyszczący wynik weryfikacji nie może skasować nowego QR.
+            preserveQrAfterAthleteChangeRef.current = Boolean(athlete);
+
+            setAthlete(null);
+            setAthleteQuery("");
+            setAthletes([]);
+            setQrClubs(clubs);
+            setQrClubId(matchedClub ? String(matchedClub.id) : "");
+            setQrAthleteDraft({
+                ...qr,
+                rawPayload: payload,
+            });
+
+            setMessage(
+                `Nie znaleziono zawodnika ${qr.first_name} ${qr.last_name}. ` +
+                "Sprawdź dane i wybierz lokalny klub, aby utworzyć kartę."
+            );
+
+            athleteSearchInputRef.current?.blur();
+        } catch (err) {
+            setError(err.message || "Nie udało się przetworzyć kodu QR.");
+        }
+    }
+
+    function handleAthleteSearchInput(value) {
+        setAthleteQuery(value);
+
+        if (parsePzssQrPayload(value)) {
+            setAthleteQuery("");
+            setAthletes([]);
+            void handlePzssQrScan(value);
+        }
+    }
+
+    async function createAthleteFromQr() {
+        if (!qrAthleteDraft) return;
+
+        if (!qrClubId) {
+            setError("Wybierz lokalny klub zawodnika.");
+            return;
+        }
+
+        setQrAthleteSaving(true);
+        setError("");
+        setMessage("");
+
+        const rawPayload = qrAthleteDraft.rawPayload;
+
+        try {
+            const result = await api("/api/athletes", {
+                method: "POST",
+                body: JSON.stringify({
+                    first_name: qrAthleteDraft.first_name,
+                    last_name: qrAthleteDraft.last_name,
+                    license_number: qrAthleteDraft.license_number,
+                    numeric_license_number:
+                        qrAthleteDraft.numeric_license_number || null,
+                    card_uid: qrAthleteDraft.card_uid || null,
+                    club_id: Number(qrClubId),
+                    phone: null,
+                    email: null,
+                }),
+            });
+
+            const created = result.athlete;
+
+            setQrAthleteDraft(null);
+            setQrClubId("");
+            setQrClubs([]);
+            setAthleteQuery("");
+            setAthletes([]);
+            setIsReferee(false);
+            setSelected([]);
+            setSetPreviewIds([]);
+
+            preserveQrAfterAthleteChangeRef.current = true;
+            setAthlete(created);
+            setQrPayload(rawPayload);
+
+            await verifyQrPayload(rawPayload, created);
+        } catch (err) {
+            setError(err.message || "Nie udało się utworzyć zawodnika.");
+        } finally {
+            setQrAthleteSaving(false);
+        }
+    }
     async function confirmLicenseManually() {
         if (!athlete || !eventId) {
             setError("Najpierw wybierz zawodnika.");
@@ -296,6 +532,12 @@ useModalEscape(
 
     // Zmiana zawodnika lub zawodów unieważnia poprzedni wynik weryfikacji.
     useEffect(() => {
+        if (preserveQrAfterAthleteChangeRef.current) {
+            preserveQrAfterAthleteChangeRef.current = false;
+            stopQrScanner();
+            return;
+        }
+
         setLicenseCheck(null);
         setQrPayload("");
         setManualNotes("");
@@ -385,7 +627,7 @@ useModalEscape(
     }, [loadRegistrations]);
 
     useEffect(() => {
-        if (athleteQuery.trim().length < 2 || athlete) {
+        if (athleteQuery.trim().startsWith("[") || athleteQuery.trim().length < 2 || athlete) {
             setAthletes([]);
             return;
         }
@@ -425,6 +667,102 @@ useModalEscape(
         [selected, competitions]
     );
 
+    function drawStartSet() {
+        if (!athlete) {
+            setError("Najpierw wybierz zawodnika.");
+            return;
+        }
+
+        const result = createStartSet(
+            competitions,
+            existingCompetitionIds
+        );
+
+        if (result.error) {
+            setSetPreviewIds([]);
+            setError(result.error);
+            return;
+        }
+
+        setError("");
+        setMessage("");
+        setSetPreviewIds(result.ids);
+    }
+
+    function usePreviousStartSet() {
+        if (!athlete) {
+            setError("Najpierw wybierz zawodnika.");
+            return;
+        }
+
+        // Rejestracje są zwracane przez API od najnowszej.
+        // Pomijamy aktualnie wybranego zawodnika.
+        const previousRegistration = registrations.find(
+            item => String(item.athlete_id) !== String(athlete.id)
+        );
+
+        if (!previousRegistration) {
+            setError("Brak wcześniejszej rejestracji, z której można skopiować zestaw.");
+            return;
+        }
+
+        const ids = [...new Set(
+            (previousRegistration.starts || [])
+                .filter(start => start.status === "active")
+                .map(start => String(start.event_competition_id))
+                .filter(id => id && id !== "undefined" && id !== "null")
+        )];
+
+        if (ids.length !== 8) {
+            setError(
+                `Ostatnio zarejestrowany zawodnik (${previousRegistration.first_name} ${previousRegistration.last_name}) ` +
+                `ma ${ids.length} aktywnych konkurencji. Kopiowanie wymaga dokładnie 8.`
+            );
+            return;
+        }
+
+        const missingIds = ids.filter(
+            id => !competitions.some(item => String(item.id) === id)
+        );
+
+        if (missingIds.length > 0) {
+            setError("Nie można skopiować zestawu. Niektóre konkurencje nie należą już do wybranych zawodów.");
+            return;
+        }
+
+        // Backend blokuje ponowne dodanie konkurencji,
+        // która występuje już w historii startów zawodnika.
+        const conflicts = ids
+            .filter(id => existingCompetitionIds.has(id))
+            .map(id => {
+                const item = competitions.find(
+                    competition => String(competition.id) === id
+                );
+                return item?.configuration_snapshot?.name ||
+                    item?.competition?.name ||
+                    "Konkurencja";
+            });
+
+        if (conflicts.length > 0) {
+            setError(
+                "Nie można skopiować całego zestawu. Wybrany zawodnik ma już: " +
+                conflicts.join(", ") + "."
+            );
+            return;
+        }
+
+        const copiedIds = ids.map(id =>
+            competitions.find(item => String(item.id) === id).id
+        );
+
+        setSelected(copiedIds);
+        setSetPreviewIds([]);
+        setError("");
+        setMessage(
+            `Skopiowano 8 konkurencji z zestawu ${previousRegistration.first_name} ${previousRegistration.last_name}. ` +
+            "Sprawdź zaznaczenie i zatwierdź rejestrację."
+        );
+    }
     const total = useMemo(() => {
         let freeRemaining = isReferee ? freeRefereeStartsRemaining : 0;
 
@@ -804,9 +1142,28 @@ useModalEscape(
         }));
     }
 
+    const normalizeSearchText = value =>
+        String(value ?? "")
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .toLowerCase();
+
     const visibleRegistrations = registrations.filter(item => {
-        const text = `${item.first_name} ${item.last_name} ${item.license_number} ${item.club_name}`;
-        return text.toLowerCase().includes(search.toLowerCase());
+        const startNames = (item.starts || [])
+            .map(start => start.competition_name);
+
+        const searchableText = [
+            item.first_name,
+            item.last_name,
+            item.license_number,
+            item.numeric_license_number,
+            item.club_name,
+            item.club_short_name,
+            ...startNames,
+        ].join(" ");
+
+        return normalizeSearchText(searchableText)
+            .includes(normalizeSearchText(search));
     });
 
     const existingRegistration = athlete
@@ -817,6 +1174,10 @@ useModalEscape(
         (existingRegistration?.starts || [])
             .map(start => String(start.event_competition_id))
     );
+
+    const setPreviewCompetitions = setPreviewIds
+        .map(id => competitions.find(item => String(item.id) === String(id)))
+        .filter(Boolean);
 
     const existingAthleteStarts = existingRegistration?.starts || [];
 
@@ -955,8 +1316,18 @@ useModalEscape(
                                     <div className="relative max-w-2xl">
                                         <Search size={17} className="absolute left-3 top-3 text-slate-400" />
                                         <input
+                                            ref={athleteSearchInputRef}
                                             value={athleteQuery}
-                                            onChange={e => setAthleteQuery(e.target.value)}
+                                            onChange={e => handleAthleteSearchInput(e.target.value)}
+                                            onKeyDown={e => {
+                                                if (e.key === "Enter") {
+                                                    e.preventDefault();
+                                                    const value = e.currentTarget.value.trim();
+                                                    if (parsePzssQrPayload(value)) {
+                                                        void handlePzssQrScan(value);
+                                                    }
+                                                }
+                                            }}
                                             placeholder="Imię, nazwisko, numer licencji lub UID karty..."
                                             className="w-full rounded-lg border border-slate-200 py-2.5 pl-10 pr-3 text-sm outline-none focus:border-slate-500"
                                         />
@@ -975,6 +1346,7 @@ useModalEscape(
                                                             setAthleteQuery("");
                                                             setAthletes([]);
                                                             setSelected([]);
+                                                            setSetPreviewIds([]);
                                                             setError("");
                                                             setMessage("");
                                                             setIsReferee(
@@ -1002,6 +1374,100 @@ useModalEscape(
                                 )}
                             </div>
 
+                            {qrAthleteDraft && (
+                                <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                                    <div className="mb-3">
+                                        <h4 className="font-semibold text-slate-900">
+                                            Nie znaleziono zawodnika — utwórz kartę
+                                        </h4>
+                                        <p className="mt-1 text-sm text-slate-600">
+                                            Dane odczytano z QR PZSS. Sprawdź je i przypisz zawodnika do lokalnego klubu.
+                                        </p>
+                                    </div>
+
+                                    <div className="grid gap-3 sm:grid-cols-2">
+                                        <label className="block text-sm">
+                                            <span className="mb-1 block font-medium text-slate-700">Imię</span>
+                                            <input value={qrAthleteDraft.first_name} readOnly className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5" />
+                                        </label>
+
+                                        <label className="block text-sm">
+                                            <span className="mb-1 block font-medium text-slate-700">Nazwisko</span>
+                                            <input value={qrAthleteDraft.last_name} readOnly className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5" />
+                                        </label>
+
+                                        <label className="block text-sm">
+                                            <span className="mb-1 block font-medium text-slate-700">Numer licencji</span>
+                                            <input value={qrAthleteDraft.license_number} readOnly className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5" />
+                                        </label>
+
+                                        <label className="block text-sm">
+                                            <span className="mb-1 block font-medium text-slate-700">Numer numeryczny</span>
+                                            <input value={qrAthleteDraft.numeric_license_number} readOnly className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5" />
+                                        </label>
+
+                                        <label className="block text-sm sm:col-span-2">
+                                            <span className="mb-1 block font-medium text-slate-700">UID karty</span>
+                                            <input value={qrAthleteDraft.card_uid} readOnly className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5" />
+                                        </label>
+
+                                        <label className="block text-sm sm:col-span-2">
+                                            <span className="mb-1 block font-medium text-slate-700">Klub z QR PZSS</span>
+                                            <input
+                                                value={`${qrAthleteDraft.club_name} (ID PZSS: ${qrAthleteDraft.pzss_club_id || "brak"})`}
+                                                readOnly
+                                                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5"
+                                            />
+                                        </label>
+
+                                        <label className="block text-sm sm:col-span-2">
+                                            <span className="mb-1 block font-medium text-slate-700">Klub w GILZA *</span>
+                                            <select
+                                                value={qrClubId}
+                                                onChange={e => setQrClubId(e.target.value)}
+                                                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"
+                                                required
+                                            >
+                                                <option value="">Wybierz lokalny klub</option>
+                                                {qrClubs.map(club => (
+                                                    <option key={club.id} value={club.id}>
+                                                        {club.name}
+                                                        {club.pzss_club_id ? ` — PZSS ${club.pzss_club_id}` : ""}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                            <span className="mt-1 block text-xs text-slate-500">
+                                                Automatyczne dopasowanie jest wykonywane tylko przy jednoznacznym wyniku.
+                                            </span>
+                                        </label>
+                                    </div>
+
+                                    <div className="mt-4 flex flex-wrap gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={createAthleteFromQr}
+                                            disabled={qrAthleteSaving || !qrClubId}
+                                            className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+                                        >
+                                            {qrAthleteSaving ? "Tworzenie zawodnika..." : "Utwórz zawodnika i sprawdź licencję"}
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setQrAthleteDraft(null);
+                                                setQrClubId("");
+                                                setQrPayload("");
+                                                setMessage("");
+                                            }}
+                                            disabled={qrAthleteSaving}
+                                            className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                                        >
+                                            Anuluj
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
                             {athlete && (
                                 <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1185,6 +1651,115 @@ useModalEscape(
                                     Wybierz konkurencje
                                 </h4>
 
+                                <div className="mb-4 rounded-xl border border-blue-200 bg-blue-50 p-4">
+                                    <div className="flex flex-wrap items-center justify-between gap-3">
+                                        <div>
+                                            <p className="font-semibold text-slate-900">
+                                                <ClipboardList size={16} className="mr-2 inline" />
+                                                Zestaw 8 startów
+                                            </p>
+                                            <p className="mt-1 text-xs text-slate-600">
+                                                Losowanie: 4 karabiny, 2 pistolety i 2 strzelby.
+                                                Konkurencje DEMO są pomijane.
+                                            </p>
+                                        </div>
+                                        <div className="flex flex-wrap gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={drawStartSet}
+                                                disabled={!athlete || saving || competitions.length === 0}
+                                                className="rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-40"
+                                            >
+                                                {setPreviewIds.length ? "Losuj ponownie" : "Losuj zestaw"}
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                onClick={usePreviousStartSet}
+                                                disabled={
+                                                    !athlete ||
+                                                    saving ||
+                                                    !registrations.some(
+                                                        item => String(item.athlete_id) !== String(athlete?.id)
+                                                    )
+                                                }
+                                                title="Skopiuj 8 aktywnych konkurencji ostatnio zarejestrowanej innej osoby"
+                                                className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                                            >
+                                                Jak poprzedni
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {!athlete && (
+                                        <p className="mt-2 text-xs text-slate-500">
+                                            Najpierw wybierz zawodnika.
+                                        </p>
+                                    )}
+
+                                    {setPreviewCompetitions.length > 0 && (
+                                        <div className="mt-4 rounded-lg border border-blue-200 bg-white p-3">
+                                            <div className="mb-3 flex items-center justify-between gap-2">
+                                                <p className="text-sm font-semibold text-slate-900">
+                                                    Wylosowany zestaw — 8 startów
+                                                </p>
+                                                <span className="text-xs text-slate-500">
+                                                    Możesz losować ponownie
+                                                </span>
+                                            </div>
+
+                                            <div className="space-y-2">
+                                                {setPreviewCompetitions.map(item => {
+                                                    const snapshot = item.configuration_snapshot || {};
+                                                    const discipline = snapshot.discipline || item.competition?.discipline;
+                                                    const category = {
+                                                        rifle: "Karabin",
+                                                        pistol: "Pistolet",
+                                                        shotgun: "Strzelba",
+                                                    }[discipline] || "Dyscyplina";
+
+                                                    return (
+                                                        <div
+                                                            key={item.id}
+                                                            className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2"
+                                                        >
+                                                            <div className="min-w-0">
+                                                                <p className="text-sm font-medium text-slate-900">
+                                                                    {snapshot.name || item.competition?.name || "Konkurencja"}
+                                                                </p>
+                                                                <p className="text-xs text-slate-500">{category}</p>
+                                                            </div>
+                                                            <span className="shrink-0 text-sm font-semibold text-slate-700">
+                                                                {money(item.price_cents)}
+                                                            </span>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+
+                                            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
+                                                <p className="text-xs text-slate-600">
+                                                    Zestaw zostanie dodany do zwykłej rejestracji.
+                                                    Obowiązują standardowe ceny i ulga sędziowska.
+                                                </p>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setSelected(setPreviewCompetitions.map(item => item.id));
+                                                        setSetPreviewIds([]);
+                                                        setMessage("Zestaw został przeniesiony do wyboru konkurencji. Zatwierdź rejestrację poniżej.");
+                                                        setError("");
+                                                    }}
+                                                    disabled={setPreviewCompetitions.length !== 8 || saving}
+                                                    className="rounded-lg bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-40"
+                                                >
+                                                    Użyj tego zestawu
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+
                                 {competitions.length === 0 ? (
                                     <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-500">
                                         Te zawody nie mają przypisanych konkurencji.
@@ -1295,12 +1870,23 @@ useModalEscape(
                                 </p>
                             </div>
 
-                            <input
-                                value={search}
-                                onChange={e => setSearch(e.target.value)}
-                                placeholder="Szukaj zawodnika..."
-                                className="w-full max-w-xs rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                            />
+                            <div className="w-full max-w-sm">
+                                <div className="relative">
+                                    <Search size={16} className="absolute left-3 top-2.5 text-slate-400" />
+                                    <input
+                                        value={search}
+                                        onChange={e => setSearch(e.target.value)}
+                                        placeholder="Nazwisko, imię, licencja lub klub..."
+                                        aria-label="Wyszukaj zawodnika na liście rejestracji"
+                                        className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-slate-500"
+                                    />
+                                </div>
+                                <p className="mt-1 text-right text-xs text-slate-500">
+                                    {search.trim()
+                                        ? `Znaleziono ${visibleRegistrations.length} z ${registrations.length} zawodników`
+                                        : `Łącznie zawodników: ${registrations.length}`}
+                                </p>
+                            </div>
                         </div>
 
                         {loading ? (

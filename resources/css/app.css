@@ -553,3 +553,607 @@
         font-size: 29px;
     }
 }
+
+
+/* GILZA EVENTS REDESIGN */
+
+.gilza-events {
+    --events-navy: #172554;
+    --events-navy-dark: #102044;
+    --events-orange: #f97316;
+    --events-border: #e0e7f0;
+    --events-muted: #64748b;
+    color: #172554;
+    display: flex;
+    flex-direction: column;
+    gap: 25px;
+}
+
+/* Nagłówek modułu */
+
+.gilza-events > div:first-child {
+    align-items: center;
+    gap: 18px;
+}
+
+.gilza-events h1 {
+    color: var(--events-navy) !important;
+    font-size: clamp(26px, 3vw, 32px) !important;
+    font-weight: 800 !important;
+    letter-spacing: -0.045em !important;
+    line-height: 1.15;
+}
+
+.gilza-events > div:first-child p {
+    color: #64748b;
+    font-size: 14px;
+    margin-top: 7px;
+}
+
+.gilza-events > div:first-child > button {
+    min-height: 46px;
+    padding: 11px 19px;
+    border: 1px solid var(--events-orange);
+    border-radius: 11px;
+    background: var(--events-orange);
+    box-shadow: 0 4px 12px rgb(249 115 22 / 19%);
+    color: white;
+    font-size: 14px;
+    font-weight: 700;
+    transition: all 160ms ease;
+}
+
+.gilza-events > div:first-child > button:hover {
+    background: #ea580c;
+    border-color: #ea580c;
+    box-shadow: 0 6px 16px rgb(249 115 22 / 25%);
+    transform: translateY(-1px);
+}
+
+/* Komunikaty */
+
+.gilza-events > div:has(> svg.lucide-x),
+.gilza-events > div:has(> svg.lucide-check-circle-2) {
+    border-radius: 12px;
+}
+
+/* Karty statystyk */
+
+.gilza-events > .grid {
+    gap: 16px;
+}
+
+.gilza-events > .grid > div {
+    position: relative;
+    overflow: hidden;
+    min-height: 128px;
+    padding: 22px 23px !important;
+    border: 1px solid var(--events-border) !important;
+    border-radius: 15px !important;
+    background: #fff !important;
+    box-shadow: 0 3px 12px rgb(23 37 84 / 4%);
+    transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.gilza-events > .grid > div:hover {
+    border-color: #f6bd96 !important;
+    box-shadow: 0 8px 22px rgb(23 37 84 / 8%);
+    transform: translateY(-2px);
+}
+
+.gilza-events > .grid > div > div {
+    color: #64748b !important;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.gilza-events > .grid > div > div svg {
+    color: var(--events-orange);
+}
+
+.gilza-events > .grid > div > p {
+    margin-top: 13px;
+    color: var(--events-navy) !important;
+    font-size: 36px !important;
+    font-weight: 800 !important;
+    letter-spacing: -0.055em;
+    line-height: 1;
+}
+
+/* Główna lista zawodów */
+
+.gilza-events > section {
+    overflow: hidden;
+    border: 1px solid var(--events-border) !important;
+    border-radius: 16px !important;
+    background: white;
+    box-shadow: 0 4px 16px rgb(23 37 84 / 5%) !important;
+}
+
+/* Wyszukiwarka i filtry */
+
+.gilza-events > section > div:first-child {
+    gap: 12px;
+    padding: 18px 20px !important;
+    border-bottom: 1px solid #e8edf5 !important;
+    background: #fff;
+}
+
+.gilza-events > section > div:first-child input,
+.gilza-events > section > div:first-child select {
+    min-height: 44px;
+    border: 1px solid #dce3ed;
+    border-radius: 10px;
+    background-color: #f8fafc;
+    color: var(--events-navy);
+    font-size: 13px;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.gilza-events > section > div:first-child input {
+    padding-top: 10px;
+    padding-bottom: 10px;
+}
+
+.gilza-events > section > div:first-child input:focus,
+.gilza-events > section > div:first-child select:focus {
+    border-color: var(--events-orange);
+    outline: none;
+    box-shadow: 0 0 0 3px rgb(249 115 22 / 11%);
+}
+
+.gilza-events > section > div:first-child button {
+    min-width: 44px;
+    min-height: 44px;
+    border: 1px solid #dce3ed;
+    border-radius: 10px;
+    background: #fff;
+    color: var(--events-navy);
+    transition: all 150ms ease;
+}
+
+.gilza-events > section > div:first-child button:hover {
+    border-color: var(--events-orange);
+    background: #fff7ed;
+    color: #c2410c;
+}
+
+/* Wiersze zawodów */
+
+.gilza-events > section > .divide-y > div {
+    border-color: #edf1f6;
+}
+
+.gilza-events > section > .divide-y > div > div:first-child {
+    gap: 18px;
+    padding: 22px 21px !important;
+    transition: background 150ms ease;
+}
+
+.gilza-events > section > .divide-y > div > div:first-child:hover {
+    background: #f8faff;
+}
+
+.gilza-events > section > .divide-y > div > div:first-child > div:first-child {
+    min-width: 260px;
+}
+
+.gilza-events > section > .divide-y > div > div:first-child h3 {
+    color: var(--events-navy) !important;
+    font-size: 16px;
+    font-weight: 750;
+    letter-spacing: -0.02em;
+}
+
+.gilza-events > section > .divide-y > div > div:first-child > div:nth-child(2) {
+    margin-top: 11px;
+    gap: 9px 17px;
+    color: #64748b !important;
+    font-size: 12px;
+}
+
+.gilza-events > section > .divide-y > div > div:first-child > div:nth-child(2) svg {
+    color: #94a3b8;
+}
+
+.gilza-events > section > .divide-y > div > div:first-child > div:nth-child(3) {
+    margin-top: 10px;
+}
+
+/* Statusy */
+
+.gilza-events > section .rounded-full {
+    letter-spacing: 0.01em;
+}
+
+.gilza-events > section .bg-slate-100 {
+    background: #eef2f8;
+    color: #475569;
+}
+
+.gilza-events > section .bg-blue-50 {
+    background: #eff6ff;
+    color: #1d4ed8;
+}
+
+.gilza-events > section .bg-emerald-50 {
+    background: #ecfdf5;
+    color: #047857;
+}
+
+/* Przyciski akcji przy zawodach */
+
+.gilza-events > section > .divide-y > div > div:first-child > div:last-child {
+    gap: 8px;
+}
+
+.gilza-events > section > .divide-y > div > div:first-child > div:last-child button {
+    min-height: 36px;
+    border-radius: 9px;
+    font-size: 12px;
+    font-weight: 650;
+    transition: all 150ms ease;
+}
+
+.gilza-events > section > .divide-y > div > div:first-child > div:last-child button[class*="bg-slate-950"] {
+    border: 1px solid var(--events-orange);
+    background: var(--events-orange);
+    color: white;
+    box-shadow: 0 2px 6px rgb(249 115 22 / 12%);
+}
+
+.gilza-events > section > .divide-y > div > div:first-child > div:last-child button[class*="bg-slate-950"]:hover {
+    background: #ea580c;
+}
+
+.gilza-events > section > .divide-y > div > div:first-child > div:last-child button[class*="border-slate-200"] {
+    border-color: #dce3ed;
+    background: white;
+    color: #334155;
+}
+
+.gilza-events > section > .divide-y > div > div:first-child > div:last-child button[class*="border-slate-200"]:hover {
+    border-color: #f6b17e;
+    background: #fff7ed;
+    color: #c2410c;
+}
+
+.gilza-events > section > .divide-y > div > div:first-child > div:last-child button[class*="border-red-200"] {
+    border-color: #fecaca;
+    background: #fff;
+    color: #b91c1c;
+}
+
+.gilza-events > section > .divide-y > div > div:first-child > div:last-child button[class*="border-red-200"]:hover {
+    background: #fef2f2;
+}
+
+/* Rozwinięte szczegóły */
+
+.gilza-events > section > .divide-y > div > div:nth-child(2) {
+    padding: 20px 24px !important;
+    border-top: 1px solid #e8edf5;
+    background: #f7f9fc !important;
+}
+
+.gilza-events > section > .divide-y > div > div:nth-child(2) > div {
+    gap: 24px;
+}
+
+.gilza-events > section > .divide-y > div > div:nth-child(2) p {
+    line-height: 1.6;
+}
+
+.gilza-events > section > div:last-child {
+    padding: 13px 20px;
+    border-top: 1px solid #edf1f6;
+    background: #fafbfd;
+    color: #94a3b8;
+}
+
+/* Pusty stan i ładowanie */
+
+.gilza-events > section .p-12 {
+    padding: 52px 24px;
+}
+
+.gilza-events > section .p-12 > svg {
+    color: #cbd5e1;
+}
+
+.gilza-events > section .p-12 > p:first-of-type {
+    color: var(--events-navy);
+    font-size: 16px;
+}
+
+/* Okno tworzenia i edycji zawodów */
+
+.gilza-events > .fixed {
+    z-index: 100;
+    background: rgb(15 23 42 / 58%);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+}
+
+.gilza-events > .fixed > div {
+    max-width: 900px;
+    border: 1px solid rgb(255 255 255 / 70%);
+    border-radius: 18px;
+    box-shadow: 0 25px 80px rgb(15 23 42 / 25%);
+}
+
+.gilza-events > .fixed > div > div:first-child {
+    padding: 22px 26px;
+    border-bottom: 1px solid #e8edf5;
+    background: #fff;
+}
+
+.gilza-events > .fixed h2 {
+    color: var(--events-navy);
+    font-size: 21px;
+    font-weight: 800;
+    letter-spacing: -0.035em;
+}
+
+.gilza-events > .fixed h3 {
+    color: var(--events-navy);
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.045em;
+}
+
+.gilza-events > .fixed form > div:nth-child(2) {
+    padding: 26px;
+    background: #fff;
+}
+
+.gilza-events > .fixed form section {
+    padding-top: 23px;
+}
+
+.gilza-events > .fixed form section:first-child {
+    padding-top: 0;
+}
+
+.gilza-events > .fixed form section + section {
+    border-color: #e8edf5;
+}
+
+.gilza-events > .fixed form label > span {
+    color: #475569;
+}
+
+.gilza-events > .fixed form input:not([type="checkbox"]),
+.gilza-events > .fixed form select {
+    min-height: 43px;
+    border: 1px solid #dce3ed;
+    border-radius: 9px;
+    background-color: #fff;
+    color: #172554;
+    font-size: 13px;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.gilza-events > .fixed form input:not([type="checkbox"]):focus,
+.gilza-events > .fixed form select:focus {
+    border-color: var(--events-orange);
+    outline: none;
+    box-shadow: 0 0 0 3px rgb(249 115 22 / 10%);
+}
+
+.gilza-events > .fixed form input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--events-orange);
+}
+
+.gilza-events > .fixed form .overflow-hidden.rounded-xl {
+    border-color: #e0e7f0;
+    border-radius: 12px;
+}
+
+.gilza-events > .fixed form .overflow-hidden.rounded-xl > div {
+    padding: 16px;
+    border-color: #edf1f6;
+}
+
+.gilza-events > .fixed form .overflow-hidden.rounded-xl > div.bg-blue-50\/40 {
+    background: #fff8f1;
+}
+
+.gilza-events > .fixed form .overflow-hidden.rounded-xl > div:hover {
+    background: #f8fafc;
+}
+
+.gilza-events > .fixed form .overflow-hidden.rounded-xl > div.bg-blue-50\/40:hover {
+    background: #fff4e8;
+}
+
+.gilza-events > .fixed form .rounded-full {
+    border-radius: 999px;
+}
+
+.gilza-events > .fixed form > div:last-child {
+    position: sticky;
+    bottom: 0;
+    padding: 16px 26px;
+    border-top: 1px solid #e8edf5;
+    background: rgb(248 250 252 / 96%);
+    backdrop-filter: blur(8px);
+}
+
+.gilza-events > .fixed form > div:last-child button {
+    min-height: 42px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.gilza-events > .fixed form > div:last-child button[type="submit"] {
+    border: 1px solid var(--events-orange);
+    background: var(--events-orange);
+    color: #fff;
+    box-shadow: 0 3px 8px rgb(249 115 22 / 16%);
+}
+
+.gilza-events > .fixed form > div:last-child button[type="submit"]:hover {
+    background: #ea580c;
+}
+
+.gilza-events > .fixed form > div:last-child button[type="button"] {
+    border-color: #dce3ed;
+    background: white;
+    color: #475569;
+}
+
+/* Responsywność */
+
+@media (max-width: 900px) {
+    .gilza-events > section > .divide-y > div > div:first-child {
+        align-items: flex-start;
+    }
+
+    .gilza-events > section > .divide-y > div > div:first-child > div:last-child {
+        width: 100%;
+        padding-top: 5px;
+    }
+}
+
+@media (max-width: 640px) {
+    .gilza-events {
+        gap: 18px;
+    }
+
+    .gilza-events > div:first-child {
+        align-items: stretch;
+    }
+
+    .gilza-events > div:first-child > button {
+        width: 100%;
+    }
+
+    .gilza-events > .grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+    }
+
+    .gilza-events > .grid > div {
+        min-height: 108px;
+        padding: 15px !important;
+    }
+
+    .gilza-events > .grid > div:last-child {
+        grid-column: 1 / -1;
+        min-height: 95px;
+    }
+
+    .gilza-events > .grid > div > div {
+        align-items: flex-start;
+        font-size: 11px;
+    }
+
+    .gilza-events > .grid > div > p {
+        font-size: 30px !important;
+    }
+
+    .gilza-events > section > div:first-child {
+        padding: 13px !important;
+    }
+
+    .gilza-events > section > div:first-child > div {
+        min-width: 100%;
+    }
+
+    .gilza-events > section > div:first-child select {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .gilza-events > section > .divide-y > div > div:first-child {
+        padding: 17px 15px !important;
+    }
+
+    .gilza-events > section > .divide-y > div > div:first-child > div:first-child {
+        min-width: 100%;
+    }
+
+    .gilza-events > section > .divide-y > div > div:first-child > div:last-child {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .gilza-events > section > .divide-y > div > div:first-child > div:last-child button {
+        justify-content: center;
+        min-height: 39px;
+        padding-inline: 8px;
+    }
+
+    .gilza-events > section > .divide-y > div > div:nth-child(2) {
+        padding: 17px 15px !important;
+    }
+
+    .gilza-events > .fixed {
+        padding: 8px;
+    }
+
+    .gilza-events > .fixed > div {
+        margin-block: 8px;
+        max-height: calc(100dvh - 16px);
+        border-radius: 14px;
+    }
+
+    .gilza-events > .fixed > div > div:first-child {
+        padding: 16px;
+    }
+
+    .gilza-events > .fixed form > div:nth-child(2) {
+        max-height: calc(100dvh - 180px);
+        padding: 17px;
+    }
+
+    .gilza-events > .fixed form > div:last-child {
+        gap: 8px;
+        padding: 12px 16px;
+    }
+
+    .gilza-events > .fixed form > div:last-child button {
+        flex: 1;
+        padding-inline: 10px;
+    }
+}
+
+
+
+/* GILZA RESULTS — czytelne formularze wyników */
+.gilza-results input:not([type="checkbox"]):not([type="radio"]),
+.gilza-results textarea,
+.gilza-results select {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+    color-scheme: light;
+    caret-color: #0f172a;
+}
+
+.gilza-results input::placeholder,
+.gilza-results textarea::placeholder {
+    color: #94a3b8 !important;
+    opacity: 1;
+}
+
+.gilza-results input:focus,
+.gilza-results textarea:focus,
+.gilza-results select:focus {
+    color: #0f172a !important;
+    background-color: #ffffff !important;
+}
+
+.gilza-results input:disabled,
+.gilza-results textarea:disabled,
+.gilza-results select:disabled {
+    color: #64748b !important;
+    background-color: #f1f5f9 !important;
+}
+
+.gilza-results input[type="number"] {
+    font-variant-numeric: tabular-nums;
+}

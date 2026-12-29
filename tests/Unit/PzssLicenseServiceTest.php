@@ -88,6 +88,7 @@ class PzssLicenseServiceTest extends TestCase
 
         $athlete->setRelation('club', new Club([
             'id' => 5,
+            'name' => 'TEST',
             'short_name' => 'TEST',
             'pzss_club_id' => '987',
         ]));
@@ -112,6 +113,7 @@ class PzssLicenseServiceTest extends TestCase
 
         $athlete->setRelation('club', new Club([
             'id' => 5,
+            'name' => 'TEST',
             'short_name' => 'TEST',
             'pzss_club_id' => '987',
         ]));

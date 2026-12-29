@@ -57,6 +57,7 @@ class PzssLicenseService
             'card_uid' => (string) $athlete->card_uid,
             'club_id' => (int) $athlete->club_id,
             'club_short_name' => (string) ($athlete->club?->short_name ?? ''),
+            'club_name' => (string) ($athlete->club?->name ?? ''),
             'pzss_club_id' => (string) ($athlete->club?->pzss_club_id ?? ''),
         ];
     }
@@ -88,6 +89,7 @@ class PzssLicenseService
         $compare('Imię', $qr['firstname'], $snapshot['first_name'], true);
         $compare('Nazwisko', $qr['surname'], $snapshot['last_name'], true);
         $compare('Numer licencji', $qr['license_number'], $snapshot['license_number']);
+
         $compare(
             'Liczbowy numer licencji',
             $qr['numeric_license_number'],
@@ -98,17 +100,20 @@ class PzssLicenseService
             $compare('UID karty', $qr['uid'], $snapshot['card_uid'], true);
         }
 
-        if ($snapshot['club_short_name'] === '') {
-            $mismatches[] = 'Brak skróconej nazwy klubu w GILZA';
+        // QR zawiera pełną nazwę klubu, np. GILZA Pleszew.
+        // Porównujemy ją z clubs.name, a nie z clubs.short_name.
+        if ($snapshot['club_name'] === '') {
+            $mismatches[] = 'Brak pełnej nazwy klubu w GILZA';
         } else {
             $compare(
                 'Nazwa klubu',
                 $qr['club_short_name'],
-                $snapshot['club_short_name'],
+                $snapshot['club_name'],
                 true
             );
         }
 
+        // Identyfikator PZSS pozostaje wymagany i musi być zgodny.
         if ($snapshot['pzss_club_id'] === '') {
             $mismatches[] = 'Brak ID klubu PZSS w GILZA';
         } else {
@@ -121,7 +126,6 @@ class PzssLicenseService
             'snapshot' => $snapshot,
         ];
     }
-
     public function verifyWithPzss(array $qr): array
     {
         $url = config('services.pzss.url');
